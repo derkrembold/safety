@@ -21,6 +21,7 @@ import { ComponentParameters, ProjectParameterPanel } from './ParameterPanels'
 import { getComponent } from '../core/registry'
 import type { ComponentDefinition, Project, ProjectParameters } from '../project/types'
 import { formatValue, type ProbeResult, type Results } from './results'
+import { track } from '../shared/pointerTracking'
 
 type StubKind = 'out' | 'in'
 
@@ -55,35 +56,6 @@ const ERROR_TEXT: Record<ConnectError, string> = {
 function probeLine(label: string, result: ProbeResult[keyof ProbeResult], stale: boolean): string {
   const value = result.error !== undefined ? 'n. b.' : formatValue(result.value)
   return `${label} ≈ ${value}${stale ? ' (veraltet)' : ''}`
-}
-
-/**
- * Verfolgt eine Mausbewegung über das ganze Fenster. `onEnd` läuft beim
- * Loslassen, `onCancel` bei pointercancel. Die zurückgegebene Funktion beendet
- * das Verfolgen, ohne einen der beiden Callbacks aufzurufen.
- */
-function track(
-  onMove: (event: PointerEvent) => void,
-  onEnd: (event: PointerEvent) => void,
-  onCancel: () => void,
-): () => void {
-  function stop() {
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', handleUp)
-    window.removeEventListener('pointercancel', handleCancel)
-  }
-  function handleUp(event: PointerEvent) {
-    stop()
-    onEnd(event)
-  }
-  function handleCancel() {
-    stop()
-    onCancel()
-  }
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', handleUp)
-  window.addEventListener('pointercancel', handleCancel)
-  return stop
 }
 
 /** Log identities separately from diagram occurrences, including before deletion. */

@@ -1,8 +1,9 @@
-import { useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
 import { putProjectComponent, setDiagram, type Project } from '../core/project'
 import { findCycle } from '../core/validation'
+import { track } from '../shared/pointerTracking'
 import './Zuverlaessigkeitsdiagramm.css'
 
 const tab = 'zuverlaessigkeitsdiagramm'
@@ -17,8 +18,15 @@ const blockName = 'Block'
 const width = 144
 const height = 52
 const blockType = 'application/x-safety-block'
-const portType = 'application/x-safety-output'
 const moveType = 'application/x-safety-move'
+
+type StubKind = 'in' | 'out'
+
+interface Pending {
+  nodeId: NodeId
+  stub: StubKind
+  pointer: Point
+}
 
 export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
   project: Project
@@ -26,9 +34,11 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
 }) {
   const diagram = project.diagrams[tab] ?? emptyDiagram()
   const nodes = Object.values(diagram.nodes)
-  const [source, setSource] = useState<NodeId>()
+  const [pending, setPending] = useState<Pending>()
   const [message, setMessage] = useState('')
   const [selection, select] = useState<string>()
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const cancelTracking = useRef<(() => void) | null>(null)
   const position = (id: NodeId) => diagram.layout[id] ?? { x: 32, y: 32 }
   const name = (id: NodeId) => {
     const node = diagram.nodes[id]
@@ -47,9 +57,9 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     save(addNode(diagram, { id, kind: blockKind, componentRef }, point), base)
     select(id)
   }
-  function connect(from: NodeId | undefined, to: NodeId) {
-    setSource(undefined)
-    if (!from || !diagram.nodes[from]) return
+  /** Reine Verbindungslogik, ohne UI-Zustand -- Gegenstück zu `tree.connect()` im Fehlerbaum. */
+  function connect(from: NodeId, to: NodeId) {
+    if (!diagram.nodes[from]) return
     if (diagram.edges.some(edge => edge.from === from && edge.to === to)) {
       setMessage('Diese Verbindung besteht bereits.')
       return
@@ -63,6 +73,43 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     save(next)
     select(edge.id)
     setMessage('')
+  }
+  function toCanvas(clientX: number, clientY: number): Point {
+    const rect = canvasRef.current!.getBoundingClientRect()
+    return { x: clientX - rect.left, y: clientY - rect.top }
+  }
+  /**
+   * Verbinden per durchgehendem Ziehen, genau wie im Fehlerbaum (`startConnection` in
+   * `FehlerbaumEditor.tsx`): Zeiger auf einem Anschluss drücken, bei gedrückter Taste zum
+   * Zielanschluss bewegen (mit sichtbarer Vorschaulinie), beim Loslassen über dem
+   * Zielanschluss verbinden -- nicht mehr per Klick-Sequenz oder nativem HTML5-Drag (#61).
+   */
+  function startConnect(event: ReactPointerEvent, nodeId: NodeId, stub: StubKind) {
+    if (event.button !== 0) return
+    event.stopPropagation()
+    select(undefined)
+    setPending({ nodeId, stub, pointer: toCanvas(event.clientX, event.clientY) })
+    cancelTracking.current?.()
+    cancelTracking.current = track(
+      (move) => setPending({ nodeId, stub, pointer: toCanvas(move.clientX, move.clientY) }),
+      (end) => {
+        cancelTracking.current = null
+        setPending(undefined)
+        const target = document
+          .elementFromPoint(end.clientX, end.clientY)
+          ?.closest<HTMLElement>('[data-stub]')
+        if (!target) return
+        const targetStub = target.dataset.stub as StubKind
+        const targetId = target.dataset.nodeId as NodeId
+        if (targetStub === stub) {
+          if (targetId !== nodeId) setMessage('Ein Ausgang kann nur mit einem Eingang verbunden werden.')
+          return
+        }
+        const [from, to] = stub === 'out' ? [nodeId, targetId] : [targetId, nodeId]
+        connect(from, to)
+      },
+      () => { cancelTracking.current = null; setPending(undefined) },
+    )
   }
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
@@ -83,7 +130,6 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     if (node) save(removeNode(diagram, node.id))
     else if (edge) save(removeEdge(diagram, edge.id))
     select(undefined)
-    setSource(undefined)
     setMessage('')
   }
   return (
@@ -91,7 +137,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
       <h2>Zuverlässigkeitsdiagramm</h2>
       <div className="rbd-workspace">
         <div className="rbd-scroll">
-          <div className="rbd-canvas" aria-label="Diagrammfläche"
+          <div ref={canvasRef} className="rbd-canvas" aria-label="Diagrammfläche"
             style={{ minWidth: Math.max(320, ...nodes.map(n => position(n.id).x + width + 32)),
               minHeight: Math.max(420, ...nodes.map(n => position(n.id).y + height + 32)) }}
             onDragOver={event => event.preventDefault()} onDrop={drop}>
@@ -108,25 +154,33 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
                   <path d={path} className="rbd-hit" /><path d={path} className="rbd-line" />
                 </g>
               })}
+              {pending && (() => {
+                const a = position(pending.nodeId)
+                const anchor = pending.stub === 'out'
+                  ? { x: a.x + width, y: a.y + height / 2 }
+                  : { x: a.x, y: a.y + height / 2 }
+                const from = pending.stub === 'out' ? anchor : pending.pointer
+                const to = pending.stub === 'out' ? pending.pointer : anchor
+                const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
+                const path = `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
+                return <path className="rbd-line pending" d={path} />
+              })()}
             </svg>
             {nodes.map(node => {
               const { x, y } = position(node.id)
+              const candidate = pending !== undefined && pending.nodeId !== node.id
               return <div key={node.id} className="rbd-node" style={{ left: x, top: y, width, height }}>
-                <button className="rbd-port input" aria-label={`Eingang ${name(node.id)}`}
-                  onClick={() => connect(source, node.id)} onDragOver={e => e.preventDefault()}
-                  onDrop={e => {
-                    const from = diagram.nodes[e.dataTransfer.getData(portType)]
-                    if (from) { e.preventDefault(); e.stopPropagation(); connect(from.id, node.id) }
-                  }} />
+                <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
+                  aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
+                  onPointerDown={event => startConnect(event, node.id, 'in')} />
                 <button className="rbd-block" draggable aria-pressed={selection === node.id}
                   onClick={() => select(node.id)} onDragStart={e => e.dataTransfer.setData(moveType, node.id)}>
                   {name(node.id)}
                 </button>
-                <button className="rbd-port output" draggable aria-label={`Ausgang ${name(node.id)}`}
-                  aria-pressed={source === node.id}
-                  onClick={() => { setSource(source === node.id ? undefined : node.id); setMessage('') }}
-                  onDragStart={e => { e.dataTransfer.setData(portType, node.id); setSource(node.id) }}
-                  onDragEnd={() => setSource(undefined)} />
+                <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
+                  aria-label={`Ausgang ${name(node.id)}`} data-stub="out" data-node-id={node.id}
+                  aria-pressed={pending?.nodeId === node.id && pending.stub === 'out'}
+                  onPointerDown={event => startConnect(event, node.id, 'out')} />
               </div>
             })}
           </div>
@@ -139,7 +193,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
           </button>
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
           <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
-          <p role="status">{source ? 'Zieleingang auswählen.' : message}</p>
+          <p role="status">{message}</p>
         </aside>
       </div>
     </section>
