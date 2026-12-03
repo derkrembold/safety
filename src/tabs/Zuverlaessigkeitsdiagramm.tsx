@@ -6,7 +6,14 @@ import { findCycle } from '../core/validation'
 import './Zuverlaessigkeitsdiagramm.css'
 
 const tab = 'zuverlaessigkeitsdiagramm'
-const kinds = { SEQBLOCK: 'Serienblock', PARBLOCK: 'Parallelblock' } as const
+// Ein einziger, generischer Blocktyp (#60): Serie/Parallel ist keine Eigenschaft eines
+// einzelnen Blocks, sondern ergibt sich aus der Verschaltung mehrerer Blöcke (hinterein-
+// ander = Serie, mehrere Pfade zwischen denselben zwei Punkten = parallel). Ältere
+// Projektdateien mit den vormaligen Kinds SEQBLOCK/PARBLOCK bleiben trotzdem importierbar:
+// `name()` zeigt für sie weiterhin den gespeicherten Komponentennamen (z. B. "Serienblock
+// 1"), unabhängig vom Blocktyp -- nur die Palette bietet jetzt nur noch einen Typ an.
+const blockKind = 'BLOCK'
+const blockName = 'Block'
 const width = 144
 const height = 52
 const blockType = 'application/x-safety-block'
@@ -30,14 +37,14 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
   function save(next: DiagramDocument, base = project) {
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
   }
-  function create(kind: keyof typeof kinds, point: Point) {
+  function create(point: Point) {
     const componentRef = newComponentId()
     const id = newNodeId()
     const names = new Set(Object.values(project.components).map(component => component.name))
     let number = 1
-    while (names.has(kinds[kind] + ' ' + number)) number++
-    const base = putProjectComponent(project, { id: componentRef, name: kinds[kind] + ' ' + number, failureRate: 0 })
-    save(addNode(diagram, { id, kind, componentRef }, point), base)
+    while (names.has(blockName + ' ' + number)) number++
+    const base = putProjectComponent(project, { id: componentRef, name: blockName + ' ' + number, failureRate: 0 })
+    save(addNode(diagram, { id, kind: blockKind, componentRef }, point), base)
     select(id)
   }
   function connect(from: NodeId | undefined, to: NodeId) {
@@ -66,7 +73,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     }
     const kind = event.dataTransfer.getData(blockType)
     const moved = diagram.nodes[event.dataTransfer.getData(moveType)]
-    if (kind === 'SEQBLOCK' || kind === 'PARBLOCK') create(kind, point)
+    if (kind === blockKind) create(point)
     else if (moved) save(setNodePosition(diagram, moved.id, point))
   }
   function erase() {
@@ -126,11 +133,10 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
         </div>
         <aside aria-label="Blockpalette">
           <h3>Blöcke</h3>
-          {(['SEQBLOCK', 'PARBLOCK'] as const).map(kind =>
-            <button key={kind} draggable onDragStart={e => e.dataTransfer.setData(blockType, kind)}
-              onClick={() => create(kind, { x: 32 + nodes.length % 3 * 190, y: 32 + Math.floor(nodes.length / 3) * 90 })}>
-              {kinds[kind]}
-            </button>)}
+          <button draggable onDragStart={e => e.dataTransfer.setData(blockType, blockKind)}
+            onClick={() => create({ x: 32 + nodes.length % 3 * 190, y: 32 + Math.floor(nodes.length / 3) * 90 })}>
+            {blockName}
+          </button>
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
           <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
           <p role="status">{source ? 'Zieleingang auswählen.' : message}</p>
