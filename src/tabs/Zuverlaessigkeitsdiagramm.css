@@ -10,6 +10,7 @@
 .rbd-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
 .rbd-line { stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .rbd-lines g[aria-pressed=true] .rbd-line, .rbd-lines g:focus .rbd-line { stroke: var(--accent-strong); }
+.rbd-line.pending { stroke-dasharray: 6 4; }
 .rbd-node { position: absolute; }
 .rbd button {
   font: inherit; color: var(--text-h); background: var(--bg-raised); border: 1px solid var(--border);
@@ -24,6 +25,7 @@
 .rbd .input { left: 0; }
 .rbd .output { left: 100%; }
 .rbd .output[aria-pressed=true] { background: var(--accent-strong); }
+.rbd .rbd-port.candidate { border-color: var(--accent-strong); width: 20px; height: 20px; }
 .rbd aside { display: flex; flex-direction: column; gap: 10px; align-self: start; }
 .rbd aside h3 { margin: 0; }
 .rbd aside button { padding: 8px; }
