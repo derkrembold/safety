@@ -69,6 +69,22 @@ it('shows a dashed preview line while dragging and rejects connecting two output
   expect(screen.queryAllByRole('button', { name: / nach / })).toHaveLength(0)
 })
 
+it('cancels pointer tracking on unmount, so a leftover drag cannot crash after switching tabs (Codex-Regression PR #63)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  // Verbindung beginnen, aber nicht loslassen -- dann den Reiter wechseln, was den
+  // RBD-Editor unmountet (App.tsx rendert Reiter-Inhalte bedingt, kein display:none).
+  fireEvent.pointerDown(button('Ausgang Block 1'), { button: 0, clientX: 10, clientY: 10 })
+  fireEvent.click(button('Fehlerbaumanalyse'))
+  // Die alten window-Listener aus track() dürfen den Unmount nicht überleben; ohne
+  // Cleanup griffe der Move-Callback auf das inzwischen null gewordene canvasRef zu.
+  expect(() => fireEvent.pointerMove(window, { clientX: 50, clientY: 50 })).not.toThrow()
+  expect(() => fireEvent.pointerUp(window, { clientX: 60, clientY: 60 })).not.toThrow()
+})
+
 it('accepts palette and move drags on their respective targets', () => {
   render(<App />)
   const button = (name: string) => screen.getByRole('button', { name })

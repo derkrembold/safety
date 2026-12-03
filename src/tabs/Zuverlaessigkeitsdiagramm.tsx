@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
 import { putProjectComponent, setDiagram, type Project } from '../core/project'
@@ -39,6 +39,13 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
   const [selection, select] = useState<string>()
   const canvasRef = useRef<HTMLDivElement>(null)
   const cancelTracking = useRef<(() => void) | null>(null)
+  // Ohne das würden die fenster-weiten Listener aus track() den Reiterwechsel/Unmount
+  // überleben; der nächste pointermove riefe dann toCanvas() auf, obwohl canvasRef.current
+  // schon null ist (Codex-Review PR #63, im echten Chromium reproduziert).
+  useEffect(() => () => {
+    cancelTracking.current?.()
+    cancelTracking.current = null
+  }, [])
   const position = (id: NodeId) => diagram.layout[id] ?? { x: 32, y: 32 }
   const name = (id: NodeId) => {
     const node = diagram.nodes[id]
