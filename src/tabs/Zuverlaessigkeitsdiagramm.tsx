@@ -1,8 +1,141 @@
-export function ZuverlaessigkeitsdiagrammTab() {
+import { useState, type DragEvent } from 'react'
+import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
+import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
+import { putProjectComponent, setDiagram, type Project } from '../core/project'
+import { findCycle } from '../core/validation'
+import './Zuverlaessigkeitsdiagramm.css'
+
+const tab = 'zuverlaessigkeitsdiagramm'
+const kinds = { SEQBLOCK: 'Serienblock', PARBLOCK: 'Parallelblock' } as const
+const width = 144
+const height = 52
+const blockType = 'application/x-safety-block'
+const portType = 'application/x-safety-output'
+const moveType = 'application/x-safety-move'
+
+export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
+  project: Project
+  onChange: (project: Project) => void
+}) {
+  const diagram = project.diagrams[tab] ?? emptyDiagram()
+  const nodes = Object.values(diagram.nodes)
+  const [source, setSource] = useState<NodeId>()
+  const [message, setMessage] = useState('')
+  const [selection, select] = useState<string>()
+  const position = (id: NodeId) => diagram.layout[id] ?? { x: 32, y: 32 }
+  const name = (id: NodeId) => {
+    const node = diagram.nodes[id]
+    return node.label ?? (node.componentRef && project.components[node.componentRef]?.name) ?? node.kind
+  }
+  function save(next: DiagramDocument, base = project) {
+    onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
+  }
+  function create(kind: keyof typeof kinds, point: Point) {
+    const componentRef = newComponentId()
+    const id = newNodeId()
+    const names = new Set(Object.values(project.components).map(component => component.name))
+    let number = 1
+    while (names.has(kinds[kind] + ' ' + number)) number++
+    const base = putProjectComponent(project, { id: componentRef, name: kinds[kind] + ' ' + number, failureRate: 0 })
+    save(addNode(diagram, { id, kind, componentRef }, point), base)
+    select(id)
+  }
+  function connect(from: NodeId | undefined, to: NodeId) {
+    setSource(undefined)
+    if (!from || !diagram.nodes[from]) return
+    if (diagram.edges.some(edge => edge.from === from && edge.to === to)) {
+      setMessage('Diese Verbindung besteht bereits.')
+      return
+    }
+    const edge = { id: newEdgeId(), from, to, fromPort: 'right', toPort: 'left' }
+    const next = addEdge(diagram, edge)
+    if (findCycle(next)) {
+      setMessage('Diese Verbindung würde einen Kreis erzeugen.')
+      return
+    }
+    save(next)
+    select(edge.id)
+    setMessage('')
+  }
+  function drop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const point = {
+      x: Math.max(12, event.clientX - rect.left - width / 2),
+      y: Math.max(8, event.clientY - rect.top - height / 2),
+    }
+    const kind = event.dataTransfer.getData(blockType)
+    const moved = diagram.nodes[event.dataTransfer.getData(moveType)]
+    if (kind === 'SEQBLOCK' || kind === 'PARBLOCK') create(kind, point)
+    else if (moved) save(setNodePosition(diagram, moved.id, point))
+  }
+  function erase() {
+    if (!selection) return
+    const node = diagram.nodes[selection]
+    const edge = diagram.edges.find(item => item.id === selection)
+    if (node) save(removeNode(diagram, node.id))
+    else if (edge) save(removeEdge(diagram, edge.id))
+    select(undefined)
+    setSource(undefined)
+    setMessage('')
+  }
   return (
-    <div className="tab-panel">
+    <section className="rbd">
       <h2>Zuverlässigkeitsdiagramm</h2>
-      <p>Noch ohne Funktionalität (siehe Issue #3, Phase 2).</p>
-    </div>
+      <div className="rbd-workspace">
+        <div className="rbd-scroll">
+          <div className="rbd-canvas" aria-label="Diagrammfläche"
+            style={{ minWidth: Math.max(320, ...nodes.map(n => position(n.id).x + width + 32)),
+              minHeight: Math.max(420, ...nodes.map(n => position(n.id).y + height + 32)) }}
+            onDragOver={event => event.preventDefault()} onDrop={drop}>
+            <svg className="rbd-lines" aria-label="Transitionen">
+              {diagram.edges.map(edge => {
+                if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return null
+                const a = position(edge.from), b = position(edge.to)
+                const x = a.x + width, y = a.y + height / 2, endY = b.y + height / 2
+                const bend = Math.max(28, Math.abs(b.x - x) / 2)
+                const path = `M ${x} ${y} C ${x + bend} ${y}, ${b.x - bend} ${endY}, ${b.x} ${endY}`
+                return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
+                  aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
+                  <path d={path} className="rbd-hit" /><path d={path} className="rbd-line" />
+                </g>
+              })}
+            </svg>
+            {nodes.map(node => {
+              const { x, y } = position(node.id)
+              return <div key={node.id} className="rbd-node" style={{ left: x, top: y, width, height }}>
+                <button className="rbd-port input" aria-label={`Eingang ${name(node.id)}`}
+                  onClick={() => connect(source, node.id)} onDragOver={e => e.preventDefault()}
+                  onDrop={e => {
+                    const from = diagram.nodes[e.dataTransfer.getData(portType)]
+                    if (from) { e.preventDefault(); e.stopPropagation(); connect(from.id, node.id) }
+                  }} />
+                <button className="rbd-block" draggable aria-pressed={selection === node.id}
+                  onClick={() => select(node.id)} onDragStart={e => e.dataTransfer.setData(moveType, node.id)}>
+                  {name(node.id)}
+                </button>
+                <button className="rbd-port output" draggable aria-label={`Ausgang ${name(node.id)}`}
+                  aria-pressed={source === node.id}
+                  onClick={() => { setSource(source === node.id ? undefined : node.id); setMessage('') }}
+                  onDragStart={e => { e.dataTransfer.setData(portType, node.id); setSource(node.id) }}
+                  onDragEnd={() => setSource(undefined)} />
+              </div>
+            })}
+          </div>
+        </div>
+        <aside aria-label="Blockpalette">
+          <h3>Blöcke</h3>
+          {(['SEQBLOCK', 'PARBLOCK'] as const).map(kind =>
+            <button key={kind} draggable onDragStart={e => e.dataTransfer.setData(blockType, kind)}
+              onClick={() => create(kind, { x: 32 + nodes.length % 3 * 190, y: 32 + Math.floor(nodes.length / 3) * 90 })}>
+              {kinds[kind]}
+            </button>)}
+          <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
+          <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
+          <p role="status">{source ? 'Zieleingang auswählen.' : message}</p>
+        </aside>
+      </div>
+    </section>
   )
 }

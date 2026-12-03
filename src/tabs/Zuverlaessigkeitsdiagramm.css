@@ -1,0 +1,34 @@
+.rbd { width: 100%; min-width: 0; }
+.rbd h2 { margin-bottom: 16px; }
+.rbd-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 16px; }
+.rbd-scroll { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: 6px; }
+.rbd-canvas {
+  position: relative;
+  background: radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 20px 20px var(--bg-sunken);
+}
+.rbd-lines { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
+.rbd-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+.rbd-line { stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.rbd-lines g[aria-pressed=true] .rbd-line, .rbd-lines g:focus .rbd-line { stroke: var(--accent-strong); }
+.rbd-node { position: absolute; }
+.rbd button {
+  font: inherit; color: var(--text-h); background: var(--bg-raised); border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer;
+}
+.rbd button[aria-pressed=true] { border-color: var(--accent-strong); }
+.rbd .rbd-block { width: 100%; height: 100%; cursor: grab; padding: 4px 12px; overflow: hidden; }
+.rbd .rbd-port {
+  position: absolute; top: 50%; transform: translate(-50%, -50%); width: 16px; height: 16px;
+  padding: 0; background: var(--bg-sunken); border: 2px solid var(--accent); border-radius: 50%; cursor: crosshair;
+}
+.rbd .input { left: 0; }
+.rbd .output { left: 100%; }
+.rbd .output[aria-pressed=true] { background: var(--accent-strong); }
+.rbd aside { display: flex; flex-direction: column; gap: 10px; align-self: start; }
+.rbd aside h3 { margin: 0; }
+.rbd aside button { padding: 8px; }
+.rbd aside p { font-size: 13px; color: var(--text-muted); }
+.rbd button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 640px) {
+  .rbd-workspace { grid-template-columns: minmax(0, 1fr); }
+}
