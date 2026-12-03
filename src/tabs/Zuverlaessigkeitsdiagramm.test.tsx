@@ -1,6 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import App from '../App'
+import { createEmptyProject } from '../core'
+
+function importText(container: HTMLElement, text: string) {
+  const file = new File([text], 'project.safety.json', { type: 'application/json' })
+  // jsdom's File does not implement text(); the real file input and importer are used.
+  Object.defineProperty(file, 'text', { value: () => Promise.resolve(text) })
+  fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [file] } })
+}
 
 it('creates, branches and merges transitions and preserves them across tabs', () => {
   render(<App />)
@@ -11,22 +19,22 @@ it('creates, branches and merges transitions and preserves them across tabs', ()
     click('Eingang ' + to)
   }
   click('Zuverlässigkeitsdiagramm')
-  click('Serienblock')
-  click('Parallelblock')
-  click('Parallelblock')
-  click('Serienblock')
-  for (const branch of ['Parallelblock 1', 'Parallelblock 2']) {
-    connect('Serienblock 1', branch)
-    connect(branch, 'Serienblock 2')
+  click('Block')
+  click('Block')
+  click('Block')
+  click('Block')
+  for (const branch of ['Block 2', 'Block 3']) {
+    connect('Block 1', branch)
+    connect(branch, 'Block 4')
   }
-  connect('Serienblock 2', 'Serienblock 1')
+  connect('Block 4', 'Block 1')
   expect(screen.getByText('Diese Verbindung würde einen Kreis erzeugen.')).toBeVisible()
-  connect('Serienblock 1', 'Parallelblock 1')
+  connect('Block 1', 'Block 2')
   expect(screen.getByText('Diese Verbindung besteht bereits.')).toBeVisible()
   click('Fehlerbaumanalyse')
   click('Zuverlässigkeitsdiagramm')
   expect(screen.getAllByRole('button', { name: / nach / })).toHaveLength(4)
-  click('Parallelblock 2')
+  click('Block 3')
   click('Auswahl löschen')
   expect(screen.getAllByRole('button', { name: / nach / })).toHaveLength(2)
 })
@@ -40,14 +48,44 @@ it('accepts palette and output-stub drags on their respective targets', () => {
     setData: (key: string, value: string) => payload.set(key, value),
     getData: (key: string) => payload.get(key) ?? '',
   }
-  fireEvent.dragStart(button('Serienblock'), { dataTransfer })
+  fireEvent.dragStart(button('Block'), { dataTransfer })
   const drop = new MouseEvent('drop', { bubbles: true, clientX: 250, clientY: 130 })
   Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
   fireEvent(screen.getByLabelText('Diagrammfläche'), drop)
-  expect(button('Serienblock 1').parentElement).toHaveStyle({ left: '178px', top: '104px' })
-  fireEvent.click(button('Parallelblock'))
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '178px', top: '104px' })
+  fireEvent.click(button('Block'))
   payload.clear()
-  fireEvent.dragStart(button('Ausgang Serienblock 1'), { dataTransfer })
-  fireEvent.drop(button('Eingang Parallelblock 1'), { dataTransfer })
-  expect(button('Serienblock 1 nach Parallelblock 1')).toBeInTheDocument()
+  fireEvent.dragStart(button('Ausgang Block 1'), { dataTransfer })
+  fireEvent.drop(button('Eingang Block 2'), { dataTransfer })
+  expect(button('Block 1 nach Block 2')).toBeInTheDocument()
+})
+
+it('keeps older projects with the retired SEQBLOCK/PARBLOCK kinds importable and connectable (#60)', async () => {
+  const project = createEmptyProject('Alt')
+  project.components = {
+    s1: { id: 's1' as never, name: 'Serienblock 1', failureRate: 0 },
+    p1: { id: 'p1' as never, name: 'Parallelblock 1', failureRate: 0 },
+  }
+  project.diagrams.zuverlaessigkeitsdiagramm = {
+    nodes: {
+      s1: { id: 's1' as never, kind: 'SEQBLOCK', componentRef: 's1' as never },
+      p1: { id: 'p1' as never, kind: 'PARBLOCK', componentRef: 'p1' as never },
+    },
+    edges: [{ id: 'e1' as never, from: 's1' as never, to: 'p1' as never, fromPort: 'right', toPort: 'left' }],
+    layout: { s1: { x: 32, y: 32 }, p1: { x: 220, y: 32 } },
+    provenance: { origin: 'authored', stale: false },
+  }
+  const { container } = render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+  importText(container, JSON.stringify(project))
+  // Der Import ist asynchron (App.tsx liest die Datei über file.text()); abwarten statt
+  // sofort auf dem noch alten (leeren) Stand zu prüfen.
+  await screen.findByRole('button', { name: 'Serienblock 1' })
+  expect(screen.getByRole('button', { name: 'Serienblock 1 nach Parallelblock 1' })).toBeInTheDocument()
+  // Löschen und Neuanlegen funktioniert auch für Altknoten wie für den neuen Blocktyp.
+  fireEvent.click(screen.getByRole('button', { name: 'Parallelblock 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Auswahl löschen' }))
+  expect(screen.queryByRole('button', { name: 'Parallelblock 1' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+  expect(screen.getByRole('button', { name: 'Block 1' })).toBeInTheDocument()
 })
