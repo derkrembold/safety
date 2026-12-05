@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
-import { putProjectComponent, setDiagram, type Project } from '../core/project'
+import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project } from '../core/project'
+import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
+import { ComponentParameters } from '../fehlerbaum/ParameterPanels'
+import '../fehlerbaum/FehlerbaumEditor.css'
 import { track } from '../shared/pointerTracking'
+import type { ComponentDefinition } from '../core/component'
 import './Zuverlaessigkeitsdiagramm.css'
 
 const tab = 'zuverlaessigkeitsdiagramm'
@@ -51,8 +55,23 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     const node = diagram.nodes[id]
     return node.label ?? (node.componentRef && project.components[node.componentRef]?.name) ?? node.kind
   }
+  const selectedNode = selection ? diagram.nodes[selection as NodeId] : undefined
+  const selectedComponent = selectedNode?.componentRef
+    ? getComponent(project.components, selectedNode.componentRef)
+    : undefined
   function save(next: DiagramDocument, base = project) {
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
+  }
+  /**
+   * Übernimmt Namens-/Raten-Änderungen in die projektweite Registry (#55). Blöcke setzen
+   * nie ein eigenes `node.label`, daher zeigt `name()` hier nach einer Umbenennung
+   * automatisch den neuen Komponentennamen. Eine Fehlerbaum-Komponente mit derselben
+   * Identität kann aber eine eigene, persistierte Standardbeschriftung haben -- die muss
+   * auch bei einer Umbenennung aus diesem Reiter mitgezogen werden, sonst bleibt sie
+   * veraltet stehen (Codex-Review PR #65). `saveComponentAcrossTabs()` übernimmt das.
+   */
+  function saveComponent(component: ComponentDefinition) {
+    onChange(saveComponentAcrossTabs(project, component))
   }
   function create(point: Point) {
     const componentRef = newComponentId()
@@ -201,6 +220,10 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
           <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
           <p role="status">{message}</p>
+          {selectedComponent && selectedNode && (
+            <ComponentParameters key={selectedNode.id} component={selectedComponent}
+              occurrenceLabel={name(selectedNode.id)} onSave={saveComponent} />
+          )}
         </aside>
       </div>
     </section>
