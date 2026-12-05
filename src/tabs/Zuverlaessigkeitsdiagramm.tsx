@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
-import { putProjectComponent, setDiagram, type Project } from '../core/project'
+import { patchProjectComponent, putProjectComponent, setDiagram, type Project } from '../core/project'
+import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
+import { ComponentParameters } from '../fehlerbaum/ParameterPanels'
+import '../fehlerbaum/FehlerbaumEditor.css'
 import { track } from '../shared/pointerTracking'
+import type { ComponentDefinition } from '../core/component'
 import './Zuverlaessigkeitsdiagramm.css'
 
 const tab = 'zuverlaessigkeitsdiagramm'
@@ -51,8 +55,27 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     const node = diagram.nodes[id]
     return node.label ?? (node.componentRef && project.components[node.componentRef]?.name) ?? node.kind
   }
+  const selectedNode = selection ? diagram.nodes[selection as NodeId] : undefined
+  const selectedComponent = selectedNode?.componentRef
+    ? getComponent(project.components, selectedNode.componentRef)
+    : undefined
   function save(next: DiagramDocument, base = project) {
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
+  }
+  /**
+   * Übernimmt Namens-/Raten-Änderungen in die projektweite Registry (#55) -- Blöcke
+   * setzen nie ein eigenes `node.label`, daher zeigt `name()` nach einer Umbenennung
+   * automatisch den neuen Komponentennamen, ohne hier zusätzlich synchronisiert werden
+   * zu müssen (anders als im Fehlerbaum, wo Knoten eine eigene Standardbeschriftung
+   * führen).
+   */
+  function saveComponent(component: ComponentDefinition) {
+    const current = getComponent(project.components, component.id)
+    if (!current || (current.name === component.name && current.failureRate === component.failureRate &&
+      current.repairRate === component.repairRate)) return
+    onChange(patchProjectComponent(project, component.id, {
+      name: component.name, failureRate: component.failureRate, repairRate: component.repairRate,
+    }))
   }
   function create(point: Point) {
     const componentRef = newComponentId()
@@ -201,6 +224,10 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
           <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
           <p role="status">{message}</p>
+          {selectedComponent && selectedNode && (
+            <ComponentParameters key={selectedNode.id} component={selectedComponent}
+              occurrenceLabel={name(selectedNode.id)} onSave={saveComponent} />
+          )}
         </aside>
       </div>
     </section>
