@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
-import { patchProjectComponent, putProjectComponent, setDiagram, type Project } from '../core/project'
+import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project } from '../core/project'
 import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
 import { ComponentParameters } from '../fehlerbaum/ParameterPanels'
@@ -63,19 +63,15 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
   }
   /**
-   * Übernimmt Namens-/Raten-Änderungen in die projektweite Registry (#55) -- Blöcke
-   * setzen nie ein eigenes `node.label`, daher zeigt `name()` nach einer Umbenennung
-   * automatisch den neuen Komponentennamen, ohne hier zusätzlich synchronisiert werden
-   * zu müssen (anders als im Fehlerbaum, wo Knoten eine eigene Standardbeschriftung
-   * führen).
+   * Übernimmt Namens-/Raten-Änderungen in die projektweite Registry (#55). Blöcke setzen
+   * nie ein eigenes `node.label`, daher zeigt `name()` hier nach einer Umbenennung
+   * automatisch den neuen Komponentennamen. Eine Fehlerbaum-Komponente mit derselben
+   * Identität kann aber eine eigene, persistierte Standardbeschriftung haben -- die muss
+   * auch bei einer Umbenennung aus diesem Reiter mitgezogen werden, sonst bleibt sie
+   * veraltet stehen (Codex-Review PR #65). `saveComponentAcrossTabs()` übernimmt das.
    */
   function saveComponent(component: ComponentDefinition) {
-    const current = getComponent(project.components, component.id)
-    if (!current || (current.name === component.name && current.failureRate === component.failureRate &&
-      current.repairRate === component.repairRate)) return
-    onChange(patchProjectComponent(project, component.id, {
-      name: component.name, failureRate: component.failureRate, repairRate: component.repairRate,
-    }))
+    onChange(saveComponentAcrossTabs(project, component))
   }
   function create(point: Point) {
     const componentRef = newComponentId()

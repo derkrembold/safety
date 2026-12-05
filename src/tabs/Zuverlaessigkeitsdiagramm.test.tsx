@@ -170,6 +170,62 @@ it('applies a rate change immediately in the Fehlerbaum tab for a component shar
   expect(screen.getByLabelText('Ausfallrate λ (1/h)')).toHaveValue('0.00002')
 })
 
+it('syncs a Fehlerbaum node\'s saved default label when renaming its shared component from the RBD tab (Codex-Review PR #65)', async () => {
+  const project = createEmptyProject('Geteilt')
+  // Ausfallrate ungleich 0, damit das λ-Feld beim Laden nicht leer ist -- sonst würde
+  // das reine Umbenennen die Validierung blockieren, ohne dass das hier geprüft wird.
+  project.components = { c1: { id: 'c1' as never, name: 'Sensor', failureRate: 1e-5 } }
+  project.diagrams.fehlerbaum = {
+    // `label: 'Sensor'` ist die von FaultTree.toProject() persistierte Standardbe-
+    // schriftung -- identisch zum Komponentennamen, weil sie nie manuell geändert wurde.
+    nodes: { n1: { id: 'n1' as never, kind: 'basicEvent', componentRef: 'c1' as never, label: 'Sensor' } },
+    edges: [],
+    layout: { n1: { x: 40, y: 40 } },
+    provenance: { origin: 'authored', stale: false },
+  }
+  project.diagrams.zuverlaessigkeitsdiagramm = {
+    nodes: { n2: { id: 'n2' as never, kind: 'BLOCK', componentRef: 'c1' as never } },
+    edges: [],
+    layout: { n2: { x: 32, y: 32 } },
+    provenance: { origin: 'authored', stale: false },
+  }
+  const { container } = render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+  importText(container, JSON.stringify(project))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sensor' }))
+  fireEvent.change(screen.getByLabelText('Komponentenname'), { target: { value: 'Pumpe' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
+  expect(screen.getByRole('button', { name: 'Element Pumpe auswählen' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Element Sensor auswählen' })).not.toBeInTheDocument()
+})
+
+it('leaves an intentionally customized Fehlerbaum label unchanged when renaming its shared component from the RBD tab (Codex-Review PR #65)', async () => {
+  const project = createEmptyProject('Geteilt')
+  project.components = { c1: { id: 'c1' as never, name: 'Sensor', failureRate: 1e-5 } }
+  project.diagrams.fehlerbaum = {
+    // Eine individuelle Beschriftung, bewusst abweichend vom Komponentennamen.
+    nodes: { n1: { id: 'n1' as never, kind: 'basicEvent', componentRef: 'c1' as never, label: 'Mein Sensor' } },
+    edges: [],
+    layout: { n1: { x: 40, y: 40 } },
+    provenance: { origin: 'authored', stale: false },
+  }
+  project.diagrams.zuverlaessigkeitsdiagramm = {
+    nodes: { n2: { id: 'n2' as never, kind: 'BLOCK', componentRef: 'c1' as never } },
+    edges: [],
+    layout: { n2: { x: 32, y: 32 } },
+    provenance: { origin: 'authored', stale: false },
+  }
+  const { container } = render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+  importText(container, JSON.stringify(project))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sensor' }))
+  fireEvent.change(screen.getByLabelText('Komponentenname'), { target: { value: 'Pumpe' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
+  expect(screen.getByRole('button', { name: 'Element Mein Sensor auswählen' })).toBeInTheDocument()
+})
+
 it('keeps older projects with the retired SEQBLOCK/PARBLOCK kinds importable and connectable (#60)', async () => {
   const project = createEmptyProject('Alt')
   project.components = {

@@ -3,7 +3,7 @@ import type { DiagramDocument, TabId } from './diagram'
 import { TAB_IDS, occurrencesOf } from './diagram'
 import type { ComponentId, NodeId } from './ids'
 import type { ComponentPatch, ComponentRegistry } from './registry'
-import { emptyRegistry, putComponent, removeComponent, updateComponent } from './registry'
+import { emptyRegistry, getComponent, putComponent, removeComponent, updateComponent } from './registry'
 
 /** Schema version of a project file, for forward-compatible loading of older files. */
 export const PROJECT_VERSION = 1
@@ -92,6 +92,37 @@ export function patchProjectComponent(
   patch: ComponentPatch,
 ): Project {
   return touch({ ...project, components: updateComponent(project.components, id, patch) })
+}
+
+/**
+ * Patches a component's name and rates from any tab's editor, keeping the Fehlerbaum's
+ * persisted default node labels in sync.
+ *
+ * Only the Fehlerbaum tab's nodes carry their own persisted label (`FaultTree.toProject`
+ * always writes one, as the default label or a custom one); other tabs' nodes never set
+ * `label` and fall back to the component name on display, so they need no such sync.
+ * A rename from *any* tab must still update a Fehlerbaum node whose label still equals
+ * the component's previous name, or that node's display would silently go stale and look
+ * like an intentionally customized label (Codex-Review PR #65, Issue #55).
+ *
+ * No-ops and returns `project` unchanged if nothing about the identity actually changed,
+ * so callers can call this unconditionally without extra dirty-checking.
+ */
+export function saveComponentAcrossTabs(project: Project, component: ComponentDefinition): Project {
+  const current = getComponent(project.components, component.id)
+  if (!current || (current.name === component.name && current.failureRate === component.failureRate &&
+    current.repairRate === component.repairRate)) return project
+  const patch = { name: component.name, failureRate: component.failureRate, repairRate: component.repairRate }
+  const updated = patchProjectComponent(project, component.id, patch)
+  const diagram = project.diagrams.fehlerbaum
+  if (!diagram || current.name === component.name) return updated
+  const nodes = Object.fromEntries(Object.entries(diagram.nodes).map(([id, node]) => [
+    id,
+    node.componentRef === component.id && node.label === current.name
+      ? { ...node, label: component.name }
+      : node,
+  ]))
+  return { ...updated, diagrams: { ...updated.diagrams, fehlerbaum: { ...diagram, nodes } } }
 }
 
 export function removeProjectComponent(project: Project, id: ComponentId): Project {
