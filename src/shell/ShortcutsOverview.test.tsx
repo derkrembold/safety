@@ -9,13 +9,17 @@ describe('ShortcutsOverview', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('lists global and Fehlerbaum-editor shortcuts when open', () => {
+  it('lists global, Fehlerbaum- and Zuverlässigkeitsdiagramm-editor shortcuts when open', () => {
     render(<ShortcutsOverview open onClose={vi.fn()} />)
     expect(screen.getByRole('dialog', { name: 'Tastenkürzel' })).toBeInTheDocument()
     expect(screen.getByText('Strg/Cmd + K')).toBeInTheDocument()
     expect(screen.getByText('Befehle öffnen')).toBeInTheDocument()
-    expect(screen.getByText('Entf')).toBeInTheDocument()
-    expect(screen.getByText('Löschen')).toBeInTheDocument()
+    // Beide Editoren löschen per Entf (#67/#70) -- die Zeile kommt entsprechend zweimal vor.
+    expect(screen.getAllByText('Entf')).toHaveLength(2)
+    expect(screen.getAllByText('Löschen')).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Zuverlässigkeitsdiagramm-Editor' })).toBeInTheDocument()
+    expect(screen.getByText('Anschluss ziehen')).toBeInTheDocument()
+    expect(screen.getByText('Block verschieben')).toBeInTheDocument()
   })
 
   it('closes on the close button, Escape, or an outside click', async () => {

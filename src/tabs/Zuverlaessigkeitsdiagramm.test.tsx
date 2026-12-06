@@ -48,7 +48,7 @@ it('creates, branches and merges transitions and preserves them across tabs', ()
   click('Zuverlässigkeitsdiagramm')
   expect(screen.getAllByRole('button', { name: / nach / })).toHaveLength(4)
   click('Block 3')
-  click('Auswahl löschen')
+  fireEvent.keyDown(window, { key: 'Delete' })
   expect(screen.getAllByRole('button', { name: / nach / })).toHaveLength(2)
 })
 
@@ -169,15 +169,21 @@ it('deletes a selected block with Backspace, taking its connections with it (#67
   expect(button('Block 2')).toBeInTheDocument()
 })
 
-it('does nothing on Entf without a selection, and the existing button still works (#67)', () => {
+it('has no separate delete button, same as the Fehlerbaum (#70)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  expect(screen.queryByRole('button', { name: 'Auswahl löschen' })).not.toBeInTheDocument()
+})
+
+it('does nothing on Entf without a selection (#67)', () => {
   render(<App />)
   const button = (name: string) => screen.getByRole('button', { name })
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
   expect(() => fireEvent.keyDown(window, { key: 'Delete' })).not.toThrow()
   fireEvent.click(button('Block'))
   expect(button('Block 1')).toBeInTheDocument()
-  fireEvent.click(button('Auswahl löschen'))
-  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
 })
 
 it('leaves Entf as normal text editing while focus is in the component name field (#67)', () => {
@@ -303,6 +309,6 @@ it('keeps older projects with the retired SEQBLOCK/PARBLOCK kinds importable and
   expect(screen.getByRole('button', { name: 'Block 1 nach Serienblock 1' })).toBeInTheDocument()
   // Löschen funktioniert auch für Altknoten.
   fireEvent.click(screen.getByRole('button', { name: 'Parallelblock 1' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Auswahl löschen' }))
+  fireEvent.keyDown(window, { key: 'Delete' })
   expect(screen.queryByRole('button', { name: 'Parallelblock 1' })).not.toBeInTheDocument()
 })

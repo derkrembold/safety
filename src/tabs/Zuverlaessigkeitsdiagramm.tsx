@@ -239,8 +239,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
             onClick={() => create({ x: 32 + nodes.length % 3 * 190, y: 32 + Math.floor(nodes.length / 3) * 90 })}>
             {blockName}
           </button>
-          <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen.</p>
-          <button disabled={!selection} onClick={erase}>Auswahl löschen</button>
+          <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen. Mit Entf löschen.</p>
           <p role="status">{message}</p>
           {selectedComponent && selectedNode && (
             <ComponentParameters key={selectedNode.id} component={selectedComponent}
