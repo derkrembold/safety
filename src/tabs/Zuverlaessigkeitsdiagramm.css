@@ -28,8 +28,18 @@
 }
 .rbd .input { left: 0; }
 .rbd .output { left: 100%; }
-.rbd .output[aria-pressed=true] { background: var(--accent-strong); }
-.rbd .rbd-port.candidate { border-color: var(--accent-strong); width: 20px; height: 20px; }
+/*
+ * #66: Anschluss-Rückmeldung beim Verbinden an die Fehlerbaum-Referenz (.ft-stub)
+ * angleichen: dort bekommt weder der aktive (gezogene) Stub noch ein möglicher
+ * Zielkandidat ein auffälliges Vergrößern -- nur eine Füllfarben-Änderung, und das
+ * aktive Stub-Ende bleibt optisch unauffällig (die gestrichelte Vorschaulinie allein
+ * zeigt, von wo aus gezogen wird). Die generische `.rbd button[aria-pressed=true]`-Regel
+ * (für die Auswahl von Blöcken/Verbindungen gedacht) griff bisher unbeabsichtigt auch
+ * hier durch; diese spezifischere Regel setzt Rand und Füllung des aktiven Anschlusses
+ * ausdrücklich auf den Ruhezustand zurück.
+ */
+.rbd .rbd-port[aria-pressed=true] { border-color: var(--accent); background: var(--bg-sunken); }
+.rbd .rbd-port.candidate { background: var(--accent); }
 .rbd aside { display: flex; flex-direction: column; gap: 10px; align-self: start; }
 .rbd aside h3 { margin: 0; }
 .rbd aside button { padding: 8px; }
