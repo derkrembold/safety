@@ -85,7 +85,7 @@ it('cancels pointer tracking on unmount, so a leftover drag cannot crash after s
   expect(() => fireEvent.pointerUp(window, { clientX: 60, clientY: 60 })).not.toThrow()
 })
 
-it('accepts palette and move drags on their respective targets', () => {
+it('accepts a palette drag on the canvas to create a block (#64 untouched by #68)', () => {
   render(<App />)
   const button = (name: string) => screen.getByRole('button', { name })
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
@@ -99,6 +99,105 @@ it('accepts palette and move drags on their respective targets', () => {
   Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
   fireEvent(screen.getByLabelText('Diagrammfläche'), drop)
   expect(button('Block 1').parentElement).toHaveStyle({ left: '178px', top: '104px' })
+})
+
+it('preserves the grab offset while moving an existing block, not jumping to the cursor (#68)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  // Block 1 entsteht bei (32, 32); hier bewusst nicht an der Blockmitte gegriffen, um
+  // den früheren Sprung zur Zeigerposition (Blockmitte unter dem Zeiger) auszuschließen.
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 82, clientY: 52 })
+  fireEvent.pointerMove(window, { clientX: 182, clientY: 152 })
+  fireEvent.pointerUp(window, { clientX: 182, clientY: 152 })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '132px', top: '132px' })
+})
+
+it('follows the pointer continuously while moving, not only on release (#68)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.pointerMove(window, { clientX: 82, clientY: 42 })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '82px', top: '42px' })
+  fireEvent.pointerMove(window, { clientX: 132, clientY: 52 })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '132px', top: '52px' })
+  fireEvent.pointerUp(window, { clientX: 132, clientY: 52 })
+})
+
+it('moves a connection along with the block it is attached to (#68)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2')
+  const path = () => document.querySelector('.rbd-line:not(.pending)')!.getAttribute('d')
+  const before = path()
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.pointerMove(window, { clientX: 232, clientY: 232 })
+  expect(path()).not.toBe(before)
+  fireEvent.pointerUp(window, { clientX: 232, clientY: 232 })
+})
+
+it('keeps the dragged position after switching tabs and does not move the other block (#68)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.pointerMove(window, { clientX: 232, clientY: 232 })
+  fireEvent.pointerUp(window, { clientX: 232, clientY: 232 })
+  fireEvent.click(button('Fehlerbaumanalyse'))
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '232px', top: '232px' })
+  expect(button('Block 2').parentElement).toHaveStyle({ left: '222px', top: '32px' })
+})
+
+it('still selects a block on a simple click without moving it (#68)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.pointerUp(window, { clientX: 32, clientY: 32 })
+  expect(button('Block 1')).toHaveAttribute('aria-pressed', 'true')
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '32px', top: '32px' })
+})
+
+it('cancels an in-progress block move on tab switch without crashing (Codex-Regression PR #63 pattern)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.click(button('Fehlerbaumanalyse'))
+  expect(() => fireEvent.pointerMove(window, { clientX: 100, clientY: 100 })).not.toThrow()
+  expect(() => fireEvent.pointerUp(window, { clientX: 100, clientY: 100 })).not.toThrow()
+})
+
+it('does not resurrect a block deleted mid-drag on the next pointer move (Codex-Regression PR #76)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2')
+  // Block 1 erneut greifen (startMove fängt den Diagrammstand zu diesem Zeitpunkt ein,
+  // noch mit Block 1 und seiner Kante drin), dann mitten im Zug löschen.
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.keyDown(window, { key: 'Delete' })
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+  // Ohne den Abbruch in erase() würde diese Bewegung den eingefangenen (veralteten)
+  // Diagrammstand zurückschreiben und Block 1 samt Kante wiederherstellen.
+  fireEvent.pointerMove(window, { clientX: 200, clientY: 200 })
+  fireEvent.pointerUp(window, { clientX: 200, clientY: 200 })
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Block 1 nach Block 2' })).not.toBeInTheDocument()
+  expect(button('Block 2')).toBeInTheDocument()
 })
 
 it('shows and edits λ/μ for the selected block, with identity and units visible, reusing the Fehlerbaum panel (#55)', () => {
