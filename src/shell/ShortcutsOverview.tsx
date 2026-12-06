@@ -19,6 +19,12 @@ const FEHLERBAUM_SHORTCUTS: Shortcut[] = [
   { keys: 'Esc', description: 'Auswahl aufheben' },
 ]
 
+const RBD_SHORTCUTS: Shortcut[] = [
+  { keys: 'Ziehen', description: 'Block verschieben' },
+  { keys: 'Anschluss ziehen', description: 'Verbinden' },
+  { keys: 'Entf', description: 'Löschen' },
+]
+
 interface Props {
   open: boolean
   onClose: () => void
@@ -43,6 +49,16 @@ export function ShortcutsOverview({ open, onClose }: Props) {
       <h3>Fehlerbaum-Editor</h3>
       <dl className="shell-shortcut-list">
         {FEHLERBAUM_SHORTCUTS.map((shortcut) => (
+          <div key={shortcut.keys} className="shell-shortcut-row">
+            <dt><kbd>{shortcut.keys}</kbd></dt>
+            <dd>{shortcut.description}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <h3>Zuverlässigkeitsdiagramm-Editor</h3>
+      <dl className="shell-shortcut-list">
+        {RBD_SHORTCUTS.map((shortcut) => (
           <div key={shortcut.keys} className="shell-shortcut-row">
             <dt><kbd>{shortcut.keys}</kbd></dt>
             <dd>{shortcut.description}</dd>
