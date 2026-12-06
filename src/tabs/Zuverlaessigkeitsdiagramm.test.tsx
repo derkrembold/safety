@@ -179,6 +179,27 @@ it('cancels an in-progress block move on tab switch without crashing (Codex-Regr
   expect(() => fireEvent.pointerUp(window, { clientX: 100, clientY: 100 })).not.toThrow()
 })
 
+it('does not resurrect a block deleted mid-drag on the next pointer move (Codex-Regression PR #76)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2')
+  // Block 1 erneut greifen (startMove fängt den Diagrammstand zu diesem Zeitpunkt ein,
+  // noch mit Block 1 und seiner Kante drin), dann mitten im Zug löschen.
+  fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
+  fireEvent.keyDown(window, { key: 'Delete' })
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+  // Ohne den Abbruch in erase() würde diese Bewegung den eingefangenen (veralteten)
+  // Diagrammstand zurückschreiben und Block 1 samt Kante wiederherstellen.
+  fireEvent.pointerMove(window, { clientX: 200, clientY: 200 })
+  fireEvent.pointerUp(window, { clientX: 200, clientY: 200 })
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Block 1 nach Block 2' })).not.toBeInTheDocument()
+  expect(button('Block 2')).toBeInTheDocument()
+})
+
 it('shows and edits λ/μ for the selected block, with identity and units visible, reusing the Fehlerbaum panel (#55)', () => {
   render(<App />)
   const button = (name: string) => screen.getByRole('button', { name })

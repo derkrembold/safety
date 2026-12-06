@@ -173,6 +173,13 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
   }
   function erase() {
     if (!selection) return
+    // Ein noch laufender Zug (startMove/startConnect) schreibt bei der nächsten
+    // Zeigerbewegung den beim Zugbeginn eingefangenen Diagrammstand zurück -- ohne
+    // Abbruch hier würde das den gerade gelöschten Block (samt Kanten) wiederherstellen,
+    // sobald Entf während eines laufenden Zugs gedrückt wird (Codex-Review PR #76, im
+    // echten Chromium reproduziert).
+    cancelTracking.current?.()
+    cancelTracking.current = null
     const node = diagram.nodes[selection]
     const edge = diagram.edges.find(item => item.id === selection)
     if (node) save(removeNode(diagram, node.id))

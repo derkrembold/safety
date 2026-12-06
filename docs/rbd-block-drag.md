@@ -35,17 +35,33 @@ Die Palette-Erzeugung eines neuen Blocks (natives Drag aus der Seitenleiste, `bl
 ist unverändert und bleibt #64s Zuständigkeit (Edge-Kompatibilität dieses nativen
 Drag-Mechanismus). `drop()` behandelt jetzt ausschließlich diesen Fall.
 
+## Codex-Fund: gelöschter Block kehrte mitten im Zug zurück
+
+Codex fand im Review zu PR #76 einen echten, im Chromium reproduzierten Bug: Wurde ein
+gerade gezogener Block währenddessen per Entf gelöscht, stellte die *nächste*
+Zeigerbewegung ihn (samt Kanten) wieder her. Ursache: `startMove()`s Bewegungs-Callback
+schließt `diagram`/`project` beim Zugbeginn ein; `erase()` entfernte den Block zwar aus
+dem aktuellen Projektstand, brach aber die laufende Zeigerverfolgung nicht ab. Die
+nächste Bewegung schrieb deshalb den veralteten, eingefangenen Diagrammstand -- Block
+und Kante eingeschlossen -- zurück.
+
+Fix: `erase()` bricht jetzt zuerst eine eventuell laufende Verfolgung ab
+(`cancelTracking.current?.()`), bevor es löscht -- dieselbe Absicherung, die der
+Unmount-Effekt aus #63 schon für den Reiterwechsel bietet, jetzt auch für das Löschen
+mitten im Zug. Da `startMove()` beim Drücken immer selbst `select(nodeId)` aufruft, ist
+während eines laufenden Blockzugs stets genau dieser Block ausgewählt; `erase()` löscht
+also nie einen anderen Block als den gerade gezogenen.
+
 ## Verifikation am 6. Dezember 2026
 
-293 Tests in 28 Dateien bestanden (6 neu für #68: Greifversatz bleibt erhalten statt
-Sprung zur Blockmitte, kontinuierliches Folgen während der Bewegung, Verbindungslinie
-bewegt sich mit, Endposition bleibt nach Reiterwechsel erhalten und der jeweils andere
-Block bleibt unberührt, einfacher Klick wählt weiterhin ohne Verschieben aus, Abbruch
-bei Reiterwechsel mitten im Zug ohne Absturz). Per Revert-Probe bestätigt: vier der sechs
-neuen Tests schlagen gegen den vorherigen (nativen Drag-)Stand korrekt fehl; die beiden
-übrigen (Klick-Auswahl, Abbruch bei Reiterwechsel) bestehen erwartungsgemäß auch vorher,
-da sich dieses Verhalten durch die Umstellung nicht ändert. `npm run build`,
-TypeScript-Typecheck und Oxlint erfolgreich.
+294 Tests in 28 Dateien bestanden (6 neue für #68 plus ein Regressionstest für den
+Codex-Fund: pointerDown → Entf → pointerMove → pointerUp lässt den Block und seine Kante
+gelöscht, der übrige Block bleibt unberührt). Per Revert-Probe bestätigt: vier der sechs
+#68-Tests schlagen gegen den vorherigen (nativen Drag-)Stand korrekt fehl, die beiden
+übrigen (Klick-Auswahl, Abbruch bei Reiterwechsel) bestehen erwartungsgemäß auch vorher;
+der Regressionstest schlägt gegen den Stand vor dem `erase()`-Fix korrekt fehl (exakt die
+von Codex beschriebene Wiederherstellung). `npm run build`, TypeScript-Typecheck und
+Oxlint erfolgreich.
 
 Kein manueller Browsertest — kein Browser-Tooling in dieser Session verfügbar. Insbesondere
 der von der Akzeptanzkriterien-Liste explizit geforderte Vergleichstest in Edge bleibt
