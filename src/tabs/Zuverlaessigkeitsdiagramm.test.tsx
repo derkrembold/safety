@@ -141,6 +141,55 @@ it('shows no component panel while a connection, not a block, is selected', () =
   expect(screen.queryByRole('heading', { name: 'Komponente' })).not.toBeInTheDocument()
 })
 
+it('deletes a selected connection with Entf, leaving both blocks in place (#67)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2')
+  fireEvent.click(button('Block 1 nach Block 2'))
+  fireEvent.keyDown(window, { key: 'Delete' })
+  expect(screen.queryByRole('button', { name: 'Block 1 nach Block 2' })).not.toBeInTheDocument()
+  expect(button('Block 1')).toBeInTheDocument()
+  expect(button('Block 2')).toBeInTheDocument()
+})
+
+it('deletes a selected block with Backspace, taking its connections with it (#67)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2')
+  fireEvent.click(button('Block 1'))
+  fireEvent.keyDown(window, { key: 'Backspace' })
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Block 1 nach Block 2' })).not.toBeInTheDocument()
+  expect(button('Block 2')).toBeInTheDocument()
+})
+
+it('does nothing on Entf without a selection, and the existing button still works (#67)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  expect(() => fireEvent.keyDown(window, { key: 'Delete' })).not.toThrow()
+  fireEvent.click(button('Block'))
+  expect(button('Block 1')).toBeInTheDocument()
+  fireEvent.click(button('Auswahl löschen'))
+  expect(screen.queryByRole('button', { name: 'Block 1' })).not.toBeInTheDocument()
+})
+
+it('leaves Entf as normal text editing while focus is in the component name field (#67)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  fireEvent.click(button('Block'))
+  // Der frisch erzeugte Block ist bereits ausgewählt -- das Eigenschaften-Panel ist offen.
+  fireEvent.keyDown(screen.getByLabelText('Komponentenname'), { key: 'Delete' })
+  expect(button('Block 1')).toBeInTheDocument()
+})
+
 it('applies a rate change immediately in the Fehlerbaum tab for a component shared across tabs (#55)', async () => {
   const project = createEmptyProject('Geteilt')
   project.components = { c1: { id: 'c1' as never, name: 'Sensor', failureRate: 0 } }

@@ -158,6 +158,28 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     select(undefined)
     setMessage('')
   }
+  // "Neuester Stand per Ref" statt `erase` als Effekt-Abhängigkeit: `erase` ist wie jede
+  // andere Funktion in dieser Komponente nicht gesondert memoisiert (ebenso wenig wie
+  // `save`, `create`, `connect`, ...), würde also bei jedem Render neu abonniert. Der Ref
+  // hält stattdessen die jeweils aktuelle Fassung, und der Effekt selbst läuft nur einmal.
+  const eraseRef = useRef(erase)
+  useEffect(() => { eraseRef.current = erase })
+  /**
+   * Entf/Rücktaste löscht die Auswahl, genau wie im Fehlerbaum (dort als `onKeyDown` in
+   * `FehlerbaumEditor.tsx`): kein Zugriff, solange der Fokus in einem Eingabefeld liegt,
+   * damit normale Textbearbeitung unberührt bleibt. Der `window`-Listener verschwindet
+   * beim Reiterwechsel automatisch mit dem Unmount dieses Tabs (#67).
+   */
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.target instanceof HTMLElement && (
+        event.target.closest('input, textarea, select') || event.target.isContentEditable
+      )) return
+      if (event.key === 'Delete' || event.key === 'Backspace') eraseRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   return (
     <section className="rbd">
       <h2>Zuverlässigkeitsdiagramm</h2>
