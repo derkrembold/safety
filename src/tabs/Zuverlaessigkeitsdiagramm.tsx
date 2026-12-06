@@ -22,7 +22,6 @@ const blockName = 'Block'
 const width = 144
 const height = 52
 const blockType = 'application/x-safety-block'
-const moveType = 'application/x-safety-move'
 
 type StubKind = 'in' | 'out'
 
@@ -105,6 +104,32 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
     return { x: clientX - rect.left, y: clientY - rect.top }
   }
   /**
+   * Verschieben eines bestehenden Blocks per durchgehendem Ziehen, genau wie im
+   * Fehlerbaum (`startMove` in `FehlerbaumEditor.tsx`) -- nicht mehr per nativem
+   * HTML5-Drag-and-Drop, das beim Loslassen die Blockmitte unter den Zeiger setzte und
+   * damit unabhängig vom ursprünglichen Greifpunkt einen Sprung verursachte (#68). Der
+   * Versatz zwischen Zeiger und Block bleibt erhalten: jede Bewegung wird relativ zur
+   * Zeiger-/Blockposition bei Zugbeginn berechnet, nicht relativ zur Blockmitte.
+   */
+  function startMove(event: ReactPointerEvent, nodeId: NodeId) {
+    if (event.button !== 0) return
+    select(nodeId)
+    const startPosition = position(nodeId)
+    const start = toCanvas(event.clientX, event.clientY)
+    cancelTracking.current?.()
+    cancelTracking.current = track(
+      (move) => {
+        const point = toCanvas(move.clientX, move.clientY)
+        save(setNodePosition(diagram, nodeId, {
+          x: Math.max(0, startPosition.x + point.x - start.x),
+          y: Math.max(0, startPosition.y + point.y - start.y),
+        }))
+      },
+      () => { cancelTracking.current = null },
+      () => { cancelTracking.current = null },
+    )
+  }
+  /**
    * Verbinden per durchgehendem Ziehen, genau wie im Fehlerbaum (`startConnection` in
    * `FehlerbaumEditor.tsx`): Zeiger auf einem Anschluss drücken, bei gedrückter Taste zum
    * Zielanschluss bewegen (mit sichtbarer Vorschaulinie), beim Loslassen über dem
@@ -139,15 +164,12 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
   }
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
+    if (event.dataTransfer.getData(blockType) !== blockKind) return
     const rect = event.currentTarget.getBoundingClientRect()
-    const point = {
+    create({
       x: Math.max(12, event.clientX - rect.left - width / 2),
       y: Math.max(8, event.clientY - rect.top - height / 2),
-    }
-    const kind = event.dataTransfer.getData(blockType)
-    const moved = diagram.nodes[event.dataTransfer.getData(moveType)]
-    if (kind === blockKind) create(point)
-    else if (moved) save(setNodePosition(diagram, moved.id, point))
+    })
   }
   function erase() {
     if (!selection) return
@@ -221,8 +243,8 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
                 <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
                   aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
                   onPointerDown={event => startConnect(event, node.id, 'in')} />
-                <button className="rbd-block" draggable aria-pressed={selection === node.id}
-                  onClick={() => select(node.id)} onDragStart={e => e.dataTransfer.setData(moveType, node.id)}>
+                <button className="rbd-block" aria-pressed={selection === node.id}
+                  onClick={() => select(node.id)} onPointerDown={event => startMove(event, node.id)}>
                   {name(node.id)}
                 </button>
                 <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
