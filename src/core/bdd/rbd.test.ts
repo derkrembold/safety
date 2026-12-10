@@ -110,6 +110,42 @@ describe('buildBddFromRbdDiagram', () => {
     expect(() => buildBddFromRbdDiagram(unknownRef, {})).toThrow(/unknown component/)
   })
 
+  it('rejects a diagram with more than one end block, instead of guessing a meaning for it', () => {
+    // a -> b, a -> c; b and c never converge again, so there is no single end.
+    let diagram = addNode(emptyDiagram(), block('a'), { x: 0, y: 0 })
+    diagram = addNode(diagram, block('b'), { x: 0, y: 0 })
+    diagram = addNode(diagram, block('c'), { x: 0, y: 0 })
+    diagram = addEdge(diagram, { id: asEdgeId('ab'), from: asNodeId('a'), to: asNodeId('b') })
+    diagram = addEdge(diagram, { id: asEdgeId('ac'), from: asNodeId('a'), to: asNodeId('c') })
+    const registry: ComponentRegistry = {
+      a: component(asComponentId('a'), 'A', 0), b: component(asComponentId('b'), 'B', 0), c: component(asComponentId('c'), 'C', 0),
+    }
+    expect(() => buildBddFromRbdDiagram(diagram, registry)).toThrow(/genau einen Endpunkt/)
+  })
+
+  it('stays fast and correct for many chained diamonds (Codex-Regression PR #78: was exponential in path count)', () => {
+    // prev -> {b_i, c_i} -> next, chained k times, every block sharing one identity --
+    // a naive full path enumeration produces 2^k paths from only 3k+1 blocks.
+    const X = asComponentId('x')
+    let diagram = addNode(emptyDiagram(), block('n0', 'x'), { x: 0, y: 0 })
+    const k = 25
+    for (let i = 1; i <= k; i++) {
+      diagram = addNode(diagram, block(`b${i}`, 'x'), { x: 0, y: 0 })
+      diagram = addNode(diagram, block(`c${i}`, 'x'), { x: 0, y: 0 })
+      diagram = addNode(diagram, block(`n${i}`, 'x'), { x: 0, y: 0 })
+      diagram = addEdge(diagram, { id: asEdgeId(`${i}-ab`), from: asNodeId(`n${i - 1}`), to: asNodeId(`b${i}`) })
+      diagram = addEdge(diagram, { id: asEdgeId(`${i}-ac`), from: asNodeId(`n${i - 1}`), to: asNodeId(`c${i}`) })
+      diagram = addEdge(diagram, { id: asEdgeId(`${i}-bd`), from: asNodeId(`b${i}`), to: asNodeId(`n${i}`) })
+      diagram = addEdge(diagram, { id: asEdgeId(`${i}-cd`), from: asNodeId(`c${i}`), to: asNodeId(`n${i}`) })
+    }
+    const registry: ComponentRegistry = { x: component(X, 'X', 0) }
+    const bdd = buildBddFromRbdDiagram(diagram, registry)
+    // Every block is the very same identity, so the whole chain is logically just that
+    // one component, regardless of how many diamonds it is wired through.
+    expect(bdd.nodes.length).toBeLessThanOrEqual(3)
+    expect(bddFailureProbability(bdd, new Map([[X, 0.37]]))).toBeCloseTo(0.37, 14)
+  })
+
   it('still builds from the shared sensor/valve component identities for a non-trivial registry', () => {
     let diagram = emptyDiagram()
     diagram = addNode(diagram, block('sensor', SENSOR), { x: 0, y: 0 })

@@ -14,26 +14,54 @@ ist: Fehlerbaum-Kanten laufen Gatter → Eingang, RBD-Kanten folgen dem Signalfl
 Start → Ende (#53). Neuer Adapter dafür: `src/core/bdd/rbd.ts`,
 `buildBddFromRbdDiagram()`.
 
-**Methode:** klassische Zweipol-Netzwerkanalyse über Pfadmengen statt rekursiver
-Serie/Parallel-Baumreduktion. Von Issue #57 selbst benannt, Konzept.md und
-`src/core/logic/expr.ts`s Vorzeichenkonvention bestätigt:
+**Methode (nach Codex' Review zu PR #78 überarbeitet):** für jeden Block `n` wird
+`failed(n)` berechnet — „das System ist ausgefallen, gerechnet nur von `n` bis zum
+Ende":
 
-- Jeder einfache Pfad vom (laut genereller Validierung eindeutigen) Startblock zu einem
-  Endblock ohne Ausgang wird aufgezählt.
-- Das System *funktioniert*, wenn mindestens ein Pfad vollständig intakt ist. Per
-  De-Morgan-Gesetz *fällt* das System aus, wenn für **jeden** Pfad mindestens ein Block
-  darauf ausfällt: `ausgefallen = UND über Pfade ( ODER über Blöcke auf dem Pfad )`.
-- Das entspricht exakt der dualisierten Konvention aus Konzept.md: Serienstruktur →
-  ODER der Ausfälle (ein einzelner Blockausfall legt den Pfad lahm), Parallelstruktur →
-  UND der Ausfälle (alle redundanten Pfade müssen ausfallen).
-- Arbeitet direkt auf aufgezählten Pfaden statt auf einer rekursiven
-  Serie/Parallel-Baumreduktion — deckt dadurch auch Nicht-Baum-DAGs wie
-  Bridge-Netzwerke ab, nicht nur einfache verschachtelte Serien/Parallel-Strukturen.
-- Mehrere, nie wieder zusammenlaufende Endblöcke werden jeweils als eigene, notwendige
-  Teillieferung behandelt (das Ergebnis der Tiefensuche vom Start aus endet ohnehin an
-  jedem Block ohne Nachfolger) — in `requirements/Zuverlaessigkeitsdiagramm.md` oder
-  Konzept.md nicht weiter spezifiziert, reduziert sich aber auf den gewöhnlichen
-  Einzel-Endblock-Fall, sobald das Diagramm tatsächlich zu einem Ende zusammenläuft.
+```
+failed(Ende)  =  n selbst ausgefallen
+failed(n)     =  n selbst ausgefallen  ODER  ( UND über n's Nachfolger s von failed(s) )
+```
+
+Ein einzelner Nachfolger ORt also seinen eigenen Ausfall in die Kette (Serie: einer
+reicht), mehrere Nachfolger ANDen ihre Ausfälle zusammen (Parallel: jede Alternative muss
+ausfallen). Das Gesamtergebnis ist `failed(Start)`. Für den Diamanten
+`a -> {b, c} -> d` händisch nachgerechnet ergibt das exakt `failed(a) = a ODER d ODER
+(b UND c)` — dieselbe dualisierte Konvention aus Konzept.md/`src/core/logic/expr.ts`
+(Serienstruktur → ODER, Parallelstruktur → UND der Ausfälle), die auch eine erste,
+inzwischen verworfene Fassung (Pfadmengen-Aufzählung, s. u.) für diese eine Topologie
+schon richtig berechnet hatte.
+
+Jeder Knoten wird höchstens einmal berechnet und das Ergebnis gemerkt: ein Zusammenlauf
+(mehrere Vorgänger teilen sich einen Nachfolger, wie auf der rechten Seite eines
+Diamanten) **verwendet** den bereits berechneten Ausdruck dieses Nachfolgers erneut,
+statt ihn pro Pfad neu aufzubauen.
+
+### Verworfen: vollständige Pfadaufzählung (Codex-Fund PR #78, [P2])
+
+Die erste Fassung zählte stattdessen jeden einfachen Start-Ende-Pfad explizit auf und
+verband sie mit einem großen UND-der-ODER. Codex maß im echten Browser: bei *k*
+hintereinandergeschalteten Diamanten (nur `3k+1` Blöcke) entstehen `2^k` Pfade — 12
+Diamanten/37 Blöcke/4096 Pfade ca. 49 ms, 16/49/65536 ca. 658 ms, mit Vervierfachung je
+zwei weiterer Diamanten. Das BDD-eigene Knotenlimit (`options.maxNodes`) half nicht, da
+die Explosion schon *vor* `buildBdd()` beim Aufbau des Ausdrucks selbst passierte. Die
+neue, oben beschriebene Pro-Knoten-Methode ist dagegen linear in der Diagrammgröße (ein
+Regressionstest mit 25 verketteten Diamanten/76 Blöcken/`2^25` hypothetischen Pfaden
+läuft in Millisekunden, siehe `rbd.test.ts`).
+
+### Verworfen: mehrere Endblöcke als „je eigene Teillieferung" (Codex-Fund PR #78, [P1])
+
+Dieselbe erste Fassung behauptete außerdem, mehrere nie wieder zusammenlaufende
+Endblöcke würden automatisch als „jeder einzeln notwendig" (UND) behandelt. Codex wies
+nach, dass das nicht einmal stimmte: Für `a -> b` und `a -> c` ohne Zusammenführung
+berechnete der Code tatsächlich `a ODER (b UND c)` — „irgendein Ende erreichbar", nicht
+„beide Enden erreichbar" (mit q(a)=0,1, q(b)=0,2, q(c)=0,3 lieferte der Adapter F=0,154
+statt der für „beide notwendig" erwarteten 0,496). Da weder Konzept.md noch
+`requirements/Zuverlaessigkeitsdiagramm.md` eine Mehr-Endpunkt-Semantik festlegen, war
+das eine erfundene, zudem falsch umgesetzte Annahme für ein eigentlich unvollständiges
+Modell. Richtig: ein solches Diagramm **ablehnen**, genau wie der bereits bestehende
+generische „genau eine Wurzel"-Check es für den Start tut, nur spiegelbildlich für das
+Ende (`ends.length !== 1` → `BddError`).
 
 **Warum kein Unreachable-Node-Check nötig ist:** Die bereits bestehende, generische
 `validateGraphStructure()` verlangt für jedes nichtleere, zyklenfreie Diagramm genau
@@ -79,26 +107,32 @@ RBD-eigene Ergebnis-Pipeline zu bauen:
 
 ## Verifikation am 10. Dezember 2026
 
-312 Tests in 30 Dateien bestanden:
-- `src/core/bdd/rbd.test.ts` (6 neue Tests): Serie, Diamant (Serie→Parallel→Serie) mit
-  Kreuzvalidierung gegen eine händisch abgeleitete Mengen-Identität, geteilte Identität
-  auf beiden Parallelzweigen (reduziert korrekt auf reine Serie statt unabhängigem
-  1oo2), ein unverbundener Einzelblock, sowie Ablehnung von leerem/mehrfach-verwurzeltem/
-  zyklischem/unbekanntem Diagramm.
-- `src/fehlerbaum/results.test.ts`, neuer Abschnitt (5 neue Tests): dieselbe
-  Diamant-/Identitäts-Kreuzvalidierung einmal durch die volle `calculateResults`-Pipeline
-  (nicht nur den Bdd-Baustein), eigene Leer-/Ungültig-Meldungen, reiterunabhängige
-  `resultsKey`.
-- `src/tabs/Zuverlaessigkeitsdiagramm.results.test.tsx` (neu, 4 Tests): echte
-  Verdrahtung im Reiter — leeres Diagramm, Berechnung einer über die UI aufgebauten
-  Serie, Veraltet-Markierung, RBD-spezifische Textbausteine.
+315 Tests in 30 Dateien bestanden:
+- `src/core/bdd/rbd.test.ts` (8 Tests, 2 davon aus dem Codex-Review zu PR #78): Serie,
+  Diamant (Serie→Parallel→Serie) mit Kreuzvalidierung gegen eine händisch abgeleitete
+  Mengen-Identität, geteilte Identität auf beiden Parallelzweigen (reduziert korrekt auf
+  reine Serie statt unabhängigem 1oo2), ein unverbundener Einzelblock, Ablehnung von
+  leerem/mehrfach-verwurzeltem/zyklischem/unbekanntem Diagramm, **Ablehnung mehrerer
+  Endblöcke**, und **25 verkettete Diamanten (76 Blöcke) bleiben schnell und korrekt**
+  (gegen den vorherigen Stand mit nur 18 Diamanten auf ca. 4 s reduziert probiert — bei
+  25 wäre das in der Größenordnung von Minuten gelegen).
+- `src/fehlerbaum/results.test.ts`, neuer Abschnitt (6 Tests, 1 davon aus dem
+  Codex-Review): dieselbe Diamant-/Identitäts-Kreuzvalidierung einmal durch die volle
+  `calculateResults`-Pipeline, eigene Leer-/Ungültig-Meldungen, **Ablehnung eines offenen
+  Zweigs (zwei Enden) über die volle Pipeline**, reiterunabhängige `resultsKey`.
+- `src/tabs/Zuverlaessigkeitsdiagramm.results.test.tsx` (4 Tests): echte Verdrahtung im
+  Reiter — leeres Diagramm, Berechnung einer über die UI aufgebauten Serie,
+  Veraltet-Markierung, RBD-spezifische Textbausteine.
 
-Per Revert-Probe bestätigt: alle fünf #57-spezifischen Tests in `results.test.ts`
-schlagen gegen den vorherigen Stand korrekt fehl (der Code griff mangels `tab`-Parameter
-weiterhin auf den — meist leeren — Fehlerbaum zu). `npm run build` (inklusive `tsc -b`),
-TypeScript-Typecheck und Oxlint erfolgreich. Ein erster Testentwurf bestand zwar unter
-Vitest, scheiterte aber an `tsc -b` (`Value['value']` ist `number | undefined`, zwei
-Stellen fehlte ein `!`) — wieder die seit #71 bekannte Lektion, nach jeder
-Implementierung tatsächlich `npm run build` laufen zu lassen, nicht nur die Testsuite.
+Per Revert-Probe bestätigt: alle fünf ursprünglichen #57-Tests in `results.test.ts`
+schlagen gegen den Stand vor dieser Datei korrekt fehl (der Code griff mangels
+`tab`-Parameter weiterhin auf den — meist leeren — Fehlerbaum zu); die beiden neuen
+Codex-Regressionstests schlagen jeweils gegen den Stand vor dem jeweiligen Fix korrekt
+fehl (mehrere Enden wurden akzeptiert; 18 verkettete Diamanten brauchten ca. 4 Sekunden
+statt Millisekunden). `npm run build` (inklusive `tsc -b`), TypeScript-Typecheck und
+Oxlint erfolgreich. Ein erster Testentwurf bestand zwar unter Vitest, scheiterte aber an
+`tsc -b` (`Value['value']` ist `number | undefined`, zwei Stellen fehlte ein `!`) —
+wieder die seit #71 bekannte Lektion, nach jeder Implementierung tatsächlich `npm run
+build` laufen zu lassen, nicht nur die Testsuite.
 
 Kein manueller Browsertest — kein Browser-Tooling in dieser Session verfügbar.

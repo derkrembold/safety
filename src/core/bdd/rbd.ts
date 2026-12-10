@@ -11,32 +11,37 @@ import { BddError } from './types'
  * Builds the system-failure {@link Bdd} for a Zuverlässigkeitsdiagramm (issue #57).
  *
  * The fault tree's `buildBddFromDiagram` cannot be reused here: its edges run
- * gate -> input, while RBD edges run the opposite way, following signal flow from start
- * to end (issue #53). Instead this uses the classic two-terminal reliability-network
- * method: enumerate every simple path from the diagram's one required start block (no
- * incoming edge) to an end block (no outgoing edge). The system *works* iff at least one
- * path is entirely intact (every block on it works); by De Morgan's law the system
- * *fails* iff, for every such path, at least one block on it has failed:
+ * gate -> input, while RBD edges run the opposite way, following signal flow from the
+ * diagram's one required start block to its one required end block (issue #53).
+ *
+ * This computes, for every block `n`, `failed(n)`: the system has failed counting only
+ * from `n` onward to the end --
  *
  * ```
- * failed  =  AND over paths ( OR over blocks on that path ( block has failed ) )
+ * failed(end)  =  n has failed
+ * failed(n)    =  n has failed  OR  ( AND over n's successors s of failed(s) )
  * ```
  *
- * This is exactly the dualised convention from `src/core/logic/expr.ts` (also stated in
- * Konzept.md): blocks in series on one path OR their failures together (any one of them
- * failing already fails that path), independent parallel paths AND their failures
- * together (every path must fail before the system does). Working directly off
- * enumerated paths, rather than a recursive series/parallel-tree reduction, also covers
- * non-tree DAGs such as bridge networks, not just simple nested series/parallel
- * structures.
+ * i.e. the subsystem from `n` on has failed if `n` itself fails, or if *every* way
+ * onward from `n` has failed. The overall result is `failed(start)`. This is exactly
+ * the dualised convention from `src/core/logic/expr.ts` (also stated in Konzept.md): a
+ * single successor ORs its own failure onto the chain (series: any one failing fails
+ * it), several successors AND their failures together (parallel: every alternative must
+ * fail). Expanding the diamond `a -> {b, c} -> d` by hand confirms this reduces to
+ * `failed(a) = a OR d OR (b AND c)` -- the same formula a per-path AND-of-ORs would give
+ * for that one topology, but computed through shared per-node sub-expressions instead of
+ * enumerating paths (see the Codex-Review note below).
  *
- * If the diagram branches into several end blocks that never converge again, each is
- * treated as its own required deliverable: the system only works if the start can reach
- * *every* one of them. This was not otherwise specified by Issue #57 or Konzept.md, but
- * falls out for free from this method (a depth-first walk from the start simply ends --
- * and thereby completes a path -- at every block without a successor, whichever end
- * block that happens to be) and reduces to the ordinary single-end case whenever the
- * diagram does converge to one.
+ * Every node is computed at most once and memoised, so a merge point (several
+ * predecessors sharing one successor, as at a diamond's far side) *reuses* that
+ * successor's existing expression instead of re-expanding it per path. An earlier
+ * version instead enumerated every start-to-end path explicitly and combined them with
+ * one big AND-of-ORs; Codex's review of PR #78 measured that this is exponential in the
+ * number of chained diamonds (2^k paths from only 3k+1 blocks for k diamonds in a row,
+ * already seconds of synchronous UI-thread work for k in the teens) even though the
+ * resulting BDD itself stays tiny -- the blow-up happened in expression construction,
+ * before `buildBdd`'s own node-count limit ever got a chance to apply. The per-node
+ * memoisation here is linear in the diagram's size instead.
  */
 export function buildBddFromRbdDiagram(
   diagram: DiagramDocument,
@@ -47,31 +52,19 @@ export function buildBddFromRbdDiagram(
   if (!nodes.length) throw new BddError('Das Zuverlässigkeitsdiagramm ist leer.')
   const issues = [...validateGraphStructure(diagram), ...validateComponentRefs(diagram, registry)]
   if (issues.length) throw new BddError(issues.map(issue => issue.message).join('\n'))
+  // `validateGraphStructure` already guarantees exactly one root (start, no incoming
+  // edge) for a non-empty, cycle-free diagram -- but not a unique end. Without this, a
+  // diagram with several never-converging ends (e.g. `a -> b` and `a -> c`, no further
+  // edges) would silently compute *some* ambiguous result (Codex-Review PR #78: not even
+  // "every end individually required", despite an earlier version of this comment
+  // claiming that) instead of being rejected as the incomplete model it is.
+  const ends = nodes.filter(node => successorsOf(diagram, node.id).length === 0)
+  if (ends.length !== 1) throw new BddError('Das Zuverlässigkeitsdiagramm muss genau einen Endpunkt haben.')
   const componentOf = new Map<NodeId, ComponentId>()
   for (const node of nodes) {
     if (node.componentRef === undefined) throw new BddError(`Block ${node.id} ohne Komponentenidentität.`)
     componentOf.set(node.id, node.componentRef)
   }
-
-  // `validateGraphStructure` already guarantees exactly one root for a non-empty,
-  // cycle-free diagram (NO_ROOT/MULTIPLE_ROOTS would otherwise be in `issues` above).
-  // That same guarantee also makes every node reachable from it: in a finite acyclic
-  // graph with a single node that has no incoming edge, walking any node's predecessors
-  // backwards cannot cycle and cannot regress forever, so it must terminate at that one
-  // root -- which, reversed, is a forward path from the root to the node. The walk below
-  // therefore visits every block.
-  const start = rootNodes(diagram)[0]!
-
-  const paths: NodeId[][] = []
-  const current: NodeId[] = []
-  function walk(id: NodeId) {
-    current.push(id)
-    const next = successorsOf(diagram, id)
-    if (next.length === 0) paths.push([...current])
-    else for (const successor of next) walk(successor)
-    current.pop()
-  }
-  walk(start.id)
 
   const variables = new Map<ComponentId, LogicExpr>()
   const variable = (component: ComponentId): LogicExpr => {
@@ -81,12 +74,26 @@ export function buildBddFromRbdDiagram(
     variables.set(component, created)
     return created
   }
-  const expr: LogicExpr = {
-    kind: 'and',
-    children: paths.map(path => ({
-      kind: 'or' as const,
-      children: path.map(id => variable(componentOf.get(id)!)),
-    })),
+
+  // Iterative post-order (two-phase stack, as in `buildBddFromElements`): push a node
+  // unexpanded, then its successors; a node is only resolved once every successor
+  // already has a cached `failed` expression, so children are always ready first.
+  const start = rootNodes(diagram)[0]!
+  const failedFrom = new Map<NodeId, LogicExpr>()
+  const stack: { id: NodeId; expanded: boolean }[] = [{ id: start.id, expanded: false }]
+  while (stack.length) {
+    const frame = stack.pop()!
+    if (failedFrom.has(frame.id)) continue
+    const next = successorsOf(diagram, frame.id)
+    if (frame.expanded || next.length === 0) {
+      const ownFailure = variable(componentOf.get(frame.id)!)
+      failedFrom.set(frame.id, next.length === 0
+        ? ownFailure
+        : { kind: 'or', children: [ownFailure, { kind: 'and', children: next.map(id => failedFrom.get(id)!) }] })
+      continue
+    }
+    stack.push({ id: frame.id, expanded: true })
+    for (const successor of next) stack.push({ id: successor, expanded: false })
   }
-  return buildBdd(expr, options)
+  return buildBdd(failedFrom.get(start.id)!, options)
 }

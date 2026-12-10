@@ -217,6 +217,18 @@ describe('Zuverlässigkeitsdiagramm results (#57)', () => {
     p.diagrams.zuverlaessigkeitsdiagramm = { ...diagram, edges: [...diagram.edges, { id: asEdgeId('ghost'), from: asNodeId('a'), to: asNodeId('nowhere') }] }
     expect(() => calculateResults(p, 'zuverlaessigkeitsdiagramm')).toThrow(/Zuverlässigkeitsdiagramm unvollständig oder ungültig/)
   })
+  it('rejects a Zuverlässigkeitsdiagramm with an open branch (two ends) instead of computing an ambiguous result (Codex-Review PR #78)', () => {
+    const p = diamondProject(false)
+    const diagram = p.diagrams.zuverlaessigkeitsdiagramm!
+    // a -> b, a -> c; drop d (and its edges) entirely, so b and c never converge again
+    // and are each their own end, instead of leaving d behind as a second, disconnected
+    // root (which NO_ROOT/MULTIPLE_ROOTS would catch first, masking the actual finding).
+    const { d: _d, ...nodes } = diagram.nodes
+    p.diagrams.zuverlaessigkeitsdiagramm = {
+      ...diagram, nodes, edges: diagram.edges.filter(e => e.to !== asNodeId('d')),
+    }
+    expect(() => calculateResults(p, 'zuverlaessigkeitsdiagramm')).toThrow(/genau einen Endpunkt/)
+  })
   it('keeps the two tabs\' results keys independent of one another', () => {
     const p = diamondProject(false)
     const rbdKey = resultsKey(p, 'zuverlaessigkeitsdiagramm'), ftKey = resultsKey(p)
