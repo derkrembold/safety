@@ -1,8 +1,28 @@
 import type { ComponentDefinition, Project } from '../core'
-import { buildBddFromDiagram, buildBddFromDiagramAt, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability } from '../core/bdd'
+import { buildBddFromDiagram, buildBddFromDiagramAt, buildBddFromRbdDiagram, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability } from '../core/bdd'
 import { minimalCutSets } from '../core/bdd/cutSets'
 import type { Bdd } from '../core/bdd'
 import type { ComponentId } from '../core'
+
+/**
+ * The two tabs whose diagram drives this module's calculation (the BDD tab has no
+ * diagram of its own to calculate from). Reused as-is for the Zuverlässigkeitsdiagramm
+ * (#57): same math (`systemReliability`/`systemAvailability`/`systemPfdAvg`/
+ * `minimalCutSets`), only the Bdd-construction step differs, via {@link diagramAdapter}.
+ */
+export type ResultsTab = 'fehlerbaum' | 'zuverlaessigkeitsdiagramm'
+
+function diagramAdapter(tab: ResultsTab) {
+  return tab === 'fehlerbaum' ? buildBddFromDiagram : buildBddFromRbdDiagram
+}
+function emptyDiagramMessage(tab: ResultsTab): string {
+  return tab === 'fehlerbaum'
+    ? 'Der Fehlerbaum ist leer. Bitte Eingangsereignisse und Gatter verbinden.'
+    : 'Das Zuverlässigkeitsdiagramm ist leer. Bitte Blöcke hinzufügen und verbinden.'
+}
+function diagramLabel(tab: ResultsTab): string {
+  return tab === 'fehlerbaum' ? 'Fehlerbaum' : 'Zuverlässigkeitsdiagramm'
+}
 
 export type Value = { value: number; error?: never } | { error: string; value?: never }
 const attempt = (fn: () => number): Value => {
@@ -22,8 +42,8 @@ export const formatValue = (value: number): string => !Number.isFinite(value) ? 
   : value < 1e-4 ? value.toExponential(5).replace('.', ',') : value.toLocaleString('de-DE', { maximumSignificantDigits: 7 })
 
 /** Relevant input signature excludes layout and unrelated, unused registry entries. */
-export function resultsKey(project: Project): string {
-  const d = project.diagrams.fehlerbaum
+export function resultsKey(project: Project, tab: ResultsTab = 'fehlerbaum'): string {
+  const d = project.diagrams[tab]
   const nodes = Object.values(d?.nodes ?? {}).sort((a,b) => a.id.localeCompare(b.id))
   const ids = [...new Set(nodes.flatMap(n => n.componentRef ? [n.componentRef] : []))].sort()
   return JSON.stringify([project.createdAt, project.name, project.parameters, nodes,
@@ -58,12 +78,12 @@ function componentsOf(bdd: Bdd, components: readonly ComponentDefinition[]): Com
 function one(component: ComponentDefinition): Bdd {
   return { root: 2, variableOrder: [component.id], nodes: [{kind:'terminal',value:0},{kind:'terminal',value:1},{kind:'decision',component:component.id,low:0,high:1}] }
 }
-export function calculateResults(project: Project): Results {
-  const diagram = project.diagrams.fehlerbaum
-  if (!diagram || !Object.keys(diagram.nodes).length) throw new Error('Der Fehlerbaum ist leer. Bitte Eingangsereignisse und Gatter verbinden.')
+export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum'): Results {
+  const diagram = project.diagrams[tab]
+  if (!diagram || !Object.keys(diagram.nodes).length) throw new Error(emptyDiagramMessage(tab))
   let bdd: Bdd
-  try { bdd = buildBddFromDiagram(diagram, project.components) }
-  catch (e) { throw new Error(`Fehlerbaum unvollständig oder ungültig: ${e instanceof Error ? e.message : e}`) }
+  try { bdd = diagramAdapter(tab)(diagram, project.components) }
+  catch (e) { throw new Error(`${diagramLabel(tab)} unvollständig oder ungültig: ${e instanceof Error ? e.message : e}`) }
   const ids = [...new Set(Object.values(diagram.nodes).flatMap(n => n.componentRef ? [n.componentRef] : []))].sort()
   const components = ids.map(id => ({...project.components[id]}))
   const t = project.parameters.missionTimeHours, tau = project.parameters.testIntervalHours
