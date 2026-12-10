@@ -182,7 +182,8 @@ function App() {
             project={project} onComponentSave={saveComponent} onParametersSave={saveParameters} />
         )}
         {activeTab === 'zuverlaessigkeitsdiagramm' && (
-          <ZuverlaessigkeitsdiagrammTab key={importRevision} project={project} onChange={setProject} />
+          <ZuverlaessigkeitsdiagrammTab key={importRevision} project={project} onChange={setProject}
+            onParametersSave={saveParameters} />
         )}
         {activeTab === 'bdd' && <BddTab />}
       </main>
