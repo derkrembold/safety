@@ -1,7 +1,13 @@
 import { afterEach, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
 import { createEmptyProject } from '../core'
+
+// Seit #72 zeigt die Seitenleiste neben den Komponentenparametern auch das
+// Projektparameter-Panel, das ebenfalls einen "Übernehmen"-Button hat -- Abfragen nach
+// dem Komponenten-Übernehmen-Button müssen deshalb auf dessen Formular eingeschränkt
+// werden, sonst ist die Abfrage mehrdeutig.
+const komponentenPanel = () => within(screen.getByRole('form', { name: 'Komponenteneigenschaften' }))
 
 function importText(container: HTMLElement, text: string) {
   const file = new File([text], 'project.safety.json', { type: 'application/json' })
@@ -212,7 +218,7 @@ it('shows and edits λ/μ for the selected block, with identity and units visibl
   expect(screen.getByLabelText('Reparaturrate μ (1/h, optional)')).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('Komponentenname'), { target: { value: 'Pumpe' } })
   fireEvent.change(screen.getByLabelText('Ausfallrate λ (1/h)'), { target: { value: '0.00002' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(komponentenPanel().getByRole('button', { name: 'Übernehmen' }))
   // Der Block zeigt ab jetzt den neuen Komponentennamen -- dieselbe Registry, sofort
   // sichtbar, ohne eigenes `node.label` (anders als im Fehlerbaum).
   expect(button('Pumpe')).toBeInTheDocument()
@@ -225,7 +231,7 @@ it('rejects an invalid Ausfallrate with the same validation as #25', () => {
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
   fireEvent.click(button('Block'))
   fireEvent.change(screen.getByLabelText('Ausfallrate λ (1/h)'), { target: { value: 'abc' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(komponentenPanel().getByRole('button', { name: 'Übernehmen' }))
   expect(screen.getByRole('alert')).toHaveTextContent(/endliche Zahl/)
 })
 
@@ -238,6 +244,41 @@ it('shows no component panel while a connection, not a block, is selected', () =
   connect('Block 1', 'Block 2')
   fireEvent.click(button('Block 1 nach Block 2'))
   expect(screen.queryByRole('heading', { name: 'Komponente' })).not.toBeInTheDocument()
+})
+
+it('shows and edits project parameters (t, τ) in the RBD sidebar, reusing the Fehlerbaum panel (#72)', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+  expect(screen.getByRole('heading', { name: 'Projektparameter' })).toBeInTheDocument()
+  const form = within(screen.getByRole('form', { name: 'Projektparameter' }))
+  fireEvent.change(form.getByLabelText('Missionsdauer t (h)'), { target: { value: '4380' } })
+  fireEvent.click(form.getByRole('button', { name: 'Übernehmen' }))
+  expect(form.getByLabelText('Missionsdauer t (h)')).toHaveValue('4380')
+})
+
+it('rejects an invalid Prüfintervall in the RBD sidebar with the same validation as #25 (#72)', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+  const form = within(screen.getByRole('form', { name: 'Projektparameter' }))
+  fireEvent.change(form.getByLabelText('Prüfintervall τ (h)'), { target: { value: 'abc' } })
+  fireEvent.click(form.getByRole('button', { name: 'Übernehmen' }))
+  expect(form.getByRole('alert')).toHaveTextContent(/endliche Zahl/)
+})
+
+it('shares the project parameters between both tabs immediately in either direction (#72)', () => {
+  render(<App />)
+  const button = (name: string) => screen.getByRole('button', { name })
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  const rbdForm = within(screen.getByRole('form', { name: 'Projektparameter' }))
+  fireEvent.change(rbdForm.getByLabelText('Missionsdauer t (h)'), { target: { value: '4380' } })
+  fireEvent.click(rbdForm.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(button('Fehlerbaumanalyse'))
+  const ftForm = within(screen.getByRole('form', { name: 'Projektparameter' }))
+  expect(ftForm.getByLabelText('Missionsdauer t (h)')).toHaveValue('4380')
+  fireEvent.change(ftForm.getByLabelText('Prüfintervall τ (h)'), { target: { value: '720' } })
+  fireEvent.click(ftForm.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+  expect(within(screen.getByRole('form', { name: 'Projektparameter' })).getByLabelText('Prüfintervall τ (h)')).toHaveValue('720')
 })
 
 it('deletes a selected connection with Entf, leaving both blocks in place (#67)', () => {
@@ -317,7 +358,7 @@ it('applies a rate change immediately in the Fehlerbaum tab for a component shar
   // sofort auf dem noch alten (leeren) Stand zu prüfen.
   fireEvent.click(await screen.findByRole('button', { name: 'Sensor' }))
   fireEvent.change(screen.getByLabelText('Ausfallrate λ (1/h)'), { target: { value: '0.00002' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(komponentenPanel().getByRole('button', { name: 'Übernehmen' }))
   fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
   // Auswahl im Fehlerbaum erfolgt per pointerDown (startMove), nicht per Klick.
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Element Sensor auswählen' }), { button: 0 })
@@ -348,7 +389,7 @@ it('syncs a Fehlerbaum node\'s saved default label when renaming its shared comp
   importText(container, JSON.stringify(project))
   fireEvent.click(await screen.findByRole('button', { name: 'Sensor' }))
   fireEvent.change(screen.getByLabelText('Komponentenname'), { target: { value: 'Pumpe' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(komponentenPanel().getByRole('button', { name: 'Übernehmen' }))
   fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
   expect(screen.getByRole('button', { name: 'Element Pumpe auswählen' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Element Sensor auswählen' })).not.toBeInTheDocument()
@@ -375,7 +416,7 @@ it('leaves an intentionally customized Fehlerbaum label unchanged when renaming 
   importText(container, JSON.stringify(project))
   fireEvent.click(await screen.findByRole('button', { name: 'Sensor' }))
   fireEvent.change(screen.getByLabelText('Komponentenname'), { target: { value: 'Pumpe' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Übernehmen' }))
+  fireEvent.click(komponentenPanel().getByRole('button', { name: 'Übernehmen' }))
   fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
   expect(screen.getByRole('button', { name: 'Element Mein Sensor auswählen' })).toBeInTheDocument()
 })

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
-import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project } from '../core/project'
+import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project, type ProjectParameters } from '../core/project'
 import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
-import { ComponentParameters } from '../fehlerbaum/ParameterPanels'
+import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
 import { track } from '../shared/pointerTracking'
 import type { ComponentDefinition } from '../core/component'
@@ -31,9 +31,10 @@ interface Pending {
   pointer: Point
 }
 
-export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
+export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSave }: {
   project: Project
   onChange: (project: Project) => void
+  onParametersSave?: (parameters: ProjectParameters) => void
 }) {
   const diagram = project.diagrams[tab] ?? emptyDiagram()
   const nodes = Object.values(diagram.nodes)
@@ -273,6 +274,9 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange }: {
           {selectedComponent && selectedNode && (
             <ComponentParameters key={selectedNode.id} component={selectedComponent}
               occurrenceLabel={name(selectedNode.id)} onSave={saveComponent} />
+          )}
+          {onParametersSave && (
+            <ProjectParameterPanel parameters={project.parameters} onSave={onParametersSave} />
           )}
         </aside>
       </div>
