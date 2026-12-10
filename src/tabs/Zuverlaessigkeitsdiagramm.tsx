@@ -6,6 +6,8 @@ import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
+import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
+import '../fehlerbaum/ResultsPanel.css'
 import { track } from '../shared/pointerTracking'
 import type { ComponentDefinition } from '../core/component'
 import './Zuverlaessigkeitsdiagramm.css'
@@ -214,54 +216,57 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     <section className="rbd">
       <h2>Zuverlässigkeitsdiagramm</h2>
       <div className="rbd-workspace">
-        <div className="rbd-scroll">
-          <div ref={canvasRef} className="rbd-canvas" aria-label="Diagrammfläche"
-            style={{ minWidth: Math.max(320, ...nodes.map(n => position(n.id).x + width + 32)),
-              minHeight: Math.max(420, ...nodes.map(n => position(n.id).y + height + 32)) }}
-            onDragOver={event => event.preventDefault()} onDrop={drop}>
-            <svg className="rbd-lines" aria-label="Transitionen">
-              {diagram.edges.map(edge => {
-                if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return null
-                const a = position(edge.from), b = position(edge.to)
-                const x = a.x + width, y = a.y + height / 2, endY = b.y + height / 2
-                const bend = Math.max(28, Math.abs(b.x - x) / 2)
-                const path = `M ${x} ${y} C ${x + bend} ${y}, ${b.x - bend} ${endY}, ${b.x} ${endY}`
-                return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
-                  aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
-                  <path d={path} className="rbd-hit" /><path d={path} className="rbd-line" />
-                </g>
+        <div className="rbd-canvas-column">
+          <div className="rbd-scroll">
+            <div ref={canvasRef} className="rbd-canvas" aria-label="Diagrammfläche"
+              style={{ minWidth: Math.max(320, ...nodes.map(n => position(n.id).x + width + 32)),
+                minHeight: Math.max(420, ...nodes.map(n => position(n.id).y + height + 32)) }}
+              onDragOver={event => event.preventDefault()} onDrop={drop}>
+              <svg className="rbd-lines" aria-label="Transitionen">
+                {diagram.edges.map(edge => {
+                  if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return null
+                  const a = position(edge.from), b = position(edge.to)
+                  const x = a.x + width, y = a.y + height / 2, endY = b.y + height / 2
+                  const bend = Math.max(28, Math.abs(b.x - x) / 2)
+                  const path = `M ${x} ${y} C ${x + bend} ${y}, ${b.x - bend} ${endY}, ${b.x} ${endY}`
+                  return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
+                    aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
+                    <path d={path} className="rbd-hit" /><path d={path} className="rbd-line" />
+                  </g>
+                })}
+                {pending && (() => {
+                  const a = position(pending.nodeId)
+                  const anchor = pending.stub === 'out'
+                    ? { x: a.x + width, y: a.y + height / 2 }
+                    : { x: a.x, y: a.y + height / 2 }
+                  const from = pending.stub === 'out' ? anchor : pending.pointer
+                  const to = pending.stub === 'out' ? pending.pointer : anchor
+                  const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
+                  const path = `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
+                  return <path className="rbd-line pending" d={path} />
+                })()}
+              </svg>
+              {nodes.map(node => {
+                const { x, y } = position(node.id)
+                const candidate = pending !== undefined && pending.nodeId !== node.id
+                return <div key={node.id} className="rbd-node" style={{ left: x, top: y, width, height }}>
+                  <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
+                    aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
+                    onPointerDown={event => startConnect(event, node.id, 'in')} />
+                  <button className="rbd-block" aria-pressed={selection === node.id}
+                    onClick={() => select(node.id)} onPointerDown={event => startMove(event, node.id)}>
+                    {name(node.id)}
+                  </button>
+                  <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
+                    aria-label={`Ausgang ${name(node.id)}`} data-stub="out" data-node-id={node.id}
+                    aria-pressed={pending?.nodeId === node.id && pending.stub === 'out'}
+                    onPointerDown={event => startConnect(event, node.id, 'out')} />
+                </div>
               })}
-              {pending && (() => {
-                const a = position(pending.nodeId)
-                const anchor = pending.stub === 'out'
-                  ? { x: a.x + width, y: a.y + height / 2 }
-                  : { x: a.x, y: a.y + height / 2 }
-                const from = pending.stub === 'out' ? anchor : pending.pointer
-                const to = pending.stub === 'out' ? pending.pointer : anchor
-                const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
-                const path = `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
-                return <path className="rbd-line pending" d={path} />
-              })()}
-            </svg>
-            {nodes.map(node => {
-              const { x, y } = position(node.id)
-              const candidate = pending !== undefined && pending.nodeId !== node.id
-              return <div key={node.id} className="rbd-node" style={{ left: x, top: y, width, height }}>
-                <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
-                  aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
-                  onPointerDown={event => startConnect(event, node.id, 'in')} />
-                <button className="rbd-block" aria-pressed={selection === node.id}
-                  onClick={() => select(node.id)} onPointerDown={event => startMove(event, node.id)}>
-                  {name(node.id)}
-                </button>
-                <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
-                  aria-label={`Ausgang ${name(node.id)}`} data-stub="out" data-node-id={node.id}
-                  aria-pressed={pending?.nodeId === node.id && pending.stub === 'out'}
-                  onPointerDown={event => startConnect(event, node.id, 'out')} />
-              </div>
-            })}
+            </div>
           </div>
+          <ResultsPanel project={project} tab={tab} />
         </div>
         <aside aria-label="Blockpalette">
           <h3>Blöcke</h3>

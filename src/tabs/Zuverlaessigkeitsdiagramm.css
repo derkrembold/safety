@@ -1,6 +1,9 @@
 .rbd { width: 100%; min-width: 0; }
 .rbd h2 { margin-bottom: 16px; }
 .rbd-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 16px; }
+/* #57: der Ergebnisbereich steht unter dem Elementfeld, nicht daneben -- dieselbe
+   senkrechte Anordnung wie .ft-canvas-column im Fehlerbaum. */
+.rbd-canvas-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .rbd-scroll { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: 6px; }
 .rbd-canvas {
   position: relative;

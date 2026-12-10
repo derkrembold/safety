@@ -1,5 +1,6 @@
 export * from './types'
 export * from './build'
 export * from './faultTree'
+export * from './rbd'
 export * from './probability'
 export * from './cutSets'

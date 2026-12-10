@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { sharedSensorProject, SENSOR, VALVE_A, VALVE_B } from '../core/fixtures'
-import { createEmptyProject, asComponentId, asEdgeId, asNodeId, type Project } from '../core'
+import { sharedSensorProject, SENSOR, VALVE_A, VALVE_B, component } from '../core/fixtures'
+import { addEdge, addNode, createEmptyProject, emptyDiagram, putProjectComponent, setDiagram, asComponentId, asEdgeId, asNodeId, type Project } from '../core'
 import { buildBdd } from '../core/bdd'
 import { minimalCutSets } from '../core/bdd/cutSets'
 import { calculateResults, silBand, resultsKey, formatValue } from './results'
@@ -151,6 +151,79 @@ describe('Zwischenwert-Sonde (#45)', () => {
     const r = calculateResults(p)
     expect(r.probes['probe-1'].unavailability.error).toMatch(/Reparaturrate fehlt/)
     expect(r.probes['probe-1'].failure.value).toBeGreaterThan(0)
+  })
+})
+
+describe('Zuverlässigkeitsdiagramm results (#57)', () => {
+  const A = asComponentId('a'), B = asComponentId('b'), C = asComponentId('c'), D = asComponentId('d')
+  /** a -> b -> d and a -> c -> d: a series->parallel->series diamond, flow-direction edges. */
+  function diamondProject(shareBC: boolean): Project {
+    let project = createEmptyProject('RBD')
+    project = putProjectComponent(project, component(A, 'A', 1e-5, .1))
+    project = putProjectComponent(project, component(B, 'B', 2e-5, .1))
+    if (!shareBC) project = putProjectComponent(project, component(C, 'C', 3e-5, .1))
+    project = putProjectComponent(project, component(D, 'D', 4e-5, .1))
+    let diagram = emptyDiagram()
+    diagram = addNode(diagram, { id: asNodeId('a'), kind: 'BLOCK', componentRef: A }, { x: 0, y: 0 })
+    diagram = addNode(diagram, { id: asNodeId('b'), kind: 'BLOCK', componentRef: B }, { x: 0, y: 0 })
+    diagram = addNode(diagram, { id: asNodeId('c'), kind: 'BLOCK', componentRef: shareBC ? B : C }, { x: 0, y: 0 })
+    diagram = addNode(diagram, { id: asNodeId('d'), kind: 'BLOCK', componentRef: D }, { x: 0, y: 0 })
+    diagram = addEdge(diagram, { id: asEdgeId('ab'), from: asNodeId('a'), to: asNodeId('b') })
+    diagram = addEdge(diagram, { id: asEdgeId('ac'), from: asNodeId('a'), to: asNodeId('c') })
+    diagram = addEdge(diagram, { id: asEdgeId('bd'), from: asNodeId('b'), to: asNodeId('d') })
+    diagram = addEdge(diagram, { id: asEdgeId('cd'), from: asNodeId('c'), to: asNodeId('d') })
+    return setDiagram(project, 'zuverlaessigkeitsdiagramm', diagram)
+  }
+  it('ANDs/ORs block failures by flow direction, not the fault-tree gate -> input convention', () => {
+    const p = diamondProject(false), t = p.parameters.missionTimeHours
+    const r = calculateResults(p, 'zuverlaessigkeitsdiagramm')
+    const q = (id: typeof A) => -Math.expm1(-p.components[id].failureRate * t)
+    const [a, b, c, d] = [A, B, C, D].map(q)
+    // failed = a OR d OR (b AND c), see src/core/bdd/rbd.ts.
+    expect(r.failure.value).toBeCloseTo(1 - (1 - a) * (1 - d) * (1 - b * c), 14)
+    expect(r.reliability.value).toBeCloseTo(1 - r.failure.value!, 14)
+    expect(r.components).toHaveLength(4)
+    expect(r.cutSets.map(s => [...s].sort())).toEqual([[A], [D], [B, C].sort()])
+  })
+  it('treats a shared identity on both parallel branches as one component through the whole pipeline', () => {
+    const shared = calculateResults(diamondProject(true), 'zuverlaessigkeitsdiagramm')
+    const plainSeries = (() => {
+      let project = createEmptyProject('Series')
+      project = putProjectComponent(project, component(A, 'A', 1e-5, .1))
+      project = putProjectComponent(project, component(B, 'B', 2e-5, .1))
+      project = putProjectComponent(project, component(D, 'D', 4e-5, .1))
+      let diagram = emptyDiagram()
+      diagram = addNode(diagram, { id: asNodeId('a'), kind: 'BLOCK', componentRef: A }, { x: 0, y: 0 })
+      diagram = addNode(diagram, { id: asNodeId('b'), kind: 'BLOCK', componentRef: B }, { x: 0, y: 0 })
+      diagram = addNode(diagram, { id: asNodeId('d'), kind: 'BLOCK', componentRef: D }, { x: 0, y: 0 })
+      diagram = addEdge(diagram, { id: asEdgeId('ab'), from: asNodeId('a'), to: asNodeId('b') })
+      diagram = addEdge(diagram, { id: asEdgeId('bd'), from: asNodeId('b'), to: asNodeId('d') })
+      return calculateResults(setDiagram(project, 'zuverlaessigkeitsdiagramm', diagram), 'zuverlaessigkeitsdiagramm')
+    })()
+    // The "parallel" b/c branch is really the same physical identity twice, so the
+    // redundancy is a no-op: the diamond must compute exactly like a plain a -> b -> d
+    // series, not like an independent 1oo2 between b and c.
+    expect(shared.failure.value).toBeCloseTo(plainSeries.failure.value!, 14)
+    expect(shared.components).toHaveLength(3)
+    expect(shared.cutSets.map(s => [...s].sort())).toEqual([[A], [B], [D]])
+  })
+  it('rejects an empty Zuverlässigkeitsdiagramm with its own message, distinct from the fault tree', () => {
+    expect(() => calculateResults(createEmptyProject('leer'), 'zuverlaessigkeitsdiagramm')).toThrow(/Zuverlässigkeitsdiagramm ist leer/)
+    expect(() => calculateResults(createEmptyProject('leer'))).toThrow(/Fehlerbaum ist leer/)
+  })
+  it('rejects an invalid Zuverlässigkeitsdiagramm (dangling edge) with its own diagram label', () => {
+    const p = diamondProject(false)
+    const diagram = p.diagrams.zuverlaessigkeitsdiagramm!
+    p.diagrams.zuverlaessigkeitsdiagramm = { ...diagram, edges: [...diagram.edges, { id: asEdgeId('ghost'), from: asNodeId('a'), to: asNodeId('nowhere') }] }
+    expect(() => calculateResults(p, 'zuverlaessigkeitsdiagramm')).toThrow(/Zuverlässigkeitsdiagramm unvollständig oder ungültig/)
+  })
+  it('keeps the two tabs\' results keys independent of one another', () => {
+    const p = diamondProject(false)
+    const rbdKey = resultsKey(p, 'zuverlaessigkeitsdiagramm'), ftKey = resultsKey(p)
+    expect(rbdKey).not.toBe(ftKey)
+    const changedFehlerbaum = { ...p, diagrams: { ...p.diagrams, fehlerbaum: { ...emptyDiagram(), nodes: { x: { id: asNodeId('x'), kind: 'standardeingang' } } } } }
+    // Changing only the fault tree must not affect the RBD results key.
+    expect(resultsKey(changedFehlerbaum, 'zuverlaessigkeitsdiagramm')).toBe(rbdKey)
   })
 })
 
