@@ -275,3 +275,85 @@ describe('project/editor integration', () => {
     expect((await exportProject()).name).toBe('Leer')
   })
 })
+
+/**
+ * #53: the Zuverlässigkeitsdiagramm editor (#3) already saves into and restores from the
+ * shared project model via the same generic `DiagramDocument`/`setDiagram`/
+ * `serializeProject`/`parseProject` machinery the Fehlerbaum uses (nothing in that
+ * pipeline special-cases a tab or a node kind) -- but, unlike the Fehlerbaum, that was
+ * never actually exercised through the real file export/import path end to end. These
+ * tests close that gap rather than changing production code.
+ */
+describe('Zuverlässigkeitsdiagramm project/export integration (#53)', () => {
+  function connectRbd(fromLabel: string, toLabel: string) {
+    const out = screen.getByRole('button', { name: 'Ausgang ' + fromLabel })
+    const input = screen.getByRole('button', { name: 'Eingang ' + toLabel })
+    document.elementFromPoint = () => input
+    fireEvent.pointerDown(out, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20 })
+  }
+
+  it('saves blocks and connections into the project model with flow-direction edges, and restores them from a real exported file', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    connectRbd('Block 1', 'Block 2')
+
+    const saved = await exportProject()
+    const diagram = saved.diagrams.zuverlaessigkeitsdiagramm!
+    expect(Object.keys(diagram.nodes)).toHaveLength(2)
+    expect(diagram.edges).toHaveLength(1)
+    const idOf = (label: string) => {
+      const componentId = Object.values(saved.components).find((c) => c.name === label)!.id
+      return Object.values(diagram.nodes).find((n) => n.componentRef === componentId)!.id
+    }
+    // Edge direction follows signal flow, start -> end (left -> right as drawn), the
+    // opposite convention from the fault tree's gate -> input edges -- "Block 1" is the
+    // connection's source (`from`), not its target, confirming #53's own note was
+    // actually honoured by the real editor, not just by the adapter in #57.
+    expect(diagram.edges[0]).toMatchObject({ from: idOf('Block 1'), to: idOf('Block 2') })
+
+    const { container: reloaded } = render(<App />)
+    importText(reloaded, JSON.stringify(saved))
+    fireEvent.click(within(reloaded).getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+    await within(reloaded).findByRole('button', { name: 'Block 1' })
+    expect(within(reloaded).getByRole('button', { name: 'Block 1 nach Block 2' })).toBeInTheDocument()
+  })
+
+  it('keeps a component identity shared between the Zuverlässigkeitsdiagramm and the Fehlerbaum as one registry entry through export and reimport', async () => {
+    const shared = sharedSensorProject()
+    shared.diagrams.zuverlaessigkeitsdiagramm = {
+      nodes: { 'n-rbd-sensor': { id: asNodeId('n-rbd-sensor'), kind: 'BLOCK', componentRef: SENSOR } },
+      edges: [],
+      layout: { 'n-rbd-sensor': { x: 32, y: 32 } },
+      provenance: { origin: 'authored', stale: false },
+    }
+    const { container } = render(<App />)
+    importText(container, JSON.stringify(shared))
+    await screen.findAllByRole('button', { name: 'Element Sensor auswählen' })
+
+    const saved = await exportProject()
+    // Still the three original identities (sensor, valve A, valve B) -- not a fourth,
+    // independent copy of the sensor just because it is now also referenced from the
+    // RBD diagram.
+    expect(Object.keys(saved.components)).toHaveLength(3)
+    const rbdNode = saved.diagrams.zuverlaessigkeitsdiagramm!.nodes['n-rbd-sensor']
+    expect(rbdNode.componentRef).toBe(SENSOR)
+    expect(Object.values(saved.diagrams.fehlerbaum!.nodes).filter((n) => n.componentRef === SENSOR)).toHaveLength(2)
+
+    const { container: reloaded } = render(<App />)
+    importText(reloaded, JSON.stringify(saved))
+    fireEvent.click(within(reloaded).getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+    await within(reloaded).findByRole('button', { name: 'Sensor' })
+    fireEvent.click(within(reloaded).getByRole('button', { name: 'Sensor' }))
+    fireEvent.change(within(reloaded).getByLabelText('Ausfallrate λ (1/h)'), { target: { value: '0.00002' } })
+    fireEvent.click(within(within(reloaded).getByRole('form', { name: 'Komponenteneigenschaften' })).getByRole('button', { name: 'Übernehmen' }))
+    fireEvent.click(within(reloaded).getByRole('button', { name: 'Fehlerbaumanalyse' }))
+    // Still the same identity after a real export/reimport roundtrip: a rate change made
+    // from the RBD tab is visible in the Fehlerbaum tab, not stuck on a disconnected copy.
+    await within(reloaded).findAllByRole('button', { name: 'Element Sensor auswählen' })
+    fireEvent.pointerDown(within(reloaded).getAllByRole('button', { name: 'Element Sensor auswählen' })[0]!, { button: 0 })
+    expect(within(reloaded).getByLabelText('Ausfallrate λ (1/h)')).toHaveValue('0.00002')
+  })
+})
