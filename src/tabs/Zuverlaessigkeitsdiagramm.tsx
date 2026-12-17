@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
-import { newComponentId, newEdgeId, newNodeId, type NodeId } from '../core/ids'
+import { newComponentId, newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project, type ProjectParameters } from '../core/project'
 import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
+import { appLogger } from '../debug/appLogger'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
 import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
@@ -65,6 +66,27 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
   }
   /**
+   * Fachliche Protokollierung analog zu #16/#30 im Fehlerbaum (`editorAction`/
+   * `logContext` in `FehlerbaumEditor.tsx`): nicht jede Zeigerbewegung, sondern nur
+   * abgeschlossene Aktionen, mit Komponentenidentität statt nur der Knoten-ID. Löst
+   * Komponentenbezüge über das aktuelle (Vor-Mutation-)Diagramm auf -- für `create()`
+   * (neue Komponente, noch nicht im Diagramm) wird die Identität direkt übergeben,
+   * ohne diesen Helfer (#54).
+   */
+  function componentIdsOf(nodeIds: readonly NodeId[]): ComponentId[] {
+    return [...new Set(nodeIds.flatMap(id => {
+      const ref = diagram.nodes[id]?.componentRef
+      return ref === undefined ? [] : [ref]
+    }))]
+  }
+  function logRbd(action: string, nodeIds: readonly NodeId[], details?: Record<string, unknown>) {
+    appLogger.logAction(action, {
+      nodeIds: [...new Set(nodeIds)],
+      componentIds: componentIdsOf(nodeIds),
+      ...(details === undefined ? {} : { details }),
+    })
+  }
+  /**
    * Übernimmt Namens-/Raten-Änderungen in die projektweite Registry (#55). Blöcke setzen
    * nie ein eigenes `node.label`, daher zeigt `name()` hier nach einer Umbenennung
    * automatisch den neuen Komponentennamen. Eine Fehlerbaum-Komponente mit derselben
@@ -84,6 +106,9 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     const base = putProjectComponent(project, { id: componentRef, name: blockName + ' ' + number, failureRate: 0 })
     save(addNode(diagram, { id, kind: blockKind, componentRef }, point), base)
     select(id)
+    appLogger.logAction('rbd-block-created', {
+      nodeIds: [id], componentIds: [componentRef], details: { kind: blockKind, position: point },
+    })
   }
   /** Reine Verbindungslogik, ohne UI-Zustand -- Gegenstück zu `tree.connect()` im Fehlerbaum. */
   function connect(from: NodeId, to: NodeId) {
@@ -101,6 +126,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     save(next)
     select(edge.id)
     setMessage('')
+    logRbd('rbd-connected', [from, to], { from, to })
   }
   function toCanvas(clientX: number, clientY: number): Point {
     const rect = canvasRef.current!.getBoundingClientRect()
@@ -119,18 +145,41 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     select(nodeId)
     const startPosition = position(nodeId)
     const start = toCanvas(event.clientX, event.clientY)
+    const positionAt = (clientX: number, clientY: number) => {
+      const point = toCanvas(clientX, clientY)
+      return { x: Math.max(0, startPosition.x + point.x - start.x), y: Math.max(0, startPosition.y + point.y - start.y) }
+    }
+    // Die zuletzt tatsächlich gespeicherte Position merken und genau die protokollieren
+    // (Codex-Review PR #80) -- nicht beim Loslassen anhand der dortigen Zeigerposition neu
+    // berechnen: ein Scroll der Zeichenfläche ohne weitere Zeigerbewegung verändert sonst
+    // nur das, was `positionAt()` beim Loslassen liefert, nicht die tatsächlich im Modell
+    // gespeicherte Position (die seit der letzten echten Bewegung unverändert ist) -- Log
+    // und Projektstand liefen dadurch auseinander.
+    let lastPosition = startPosition
+    // Protokolliert das Ergebnis, nicht jede Zeigerbewegung (#54) -- unabhängig davon, ob
+    // regulär losgelassen, per `pointercancel` abgebrochen oder von außen gestoppt wird
+    // (Reiterwechsel/Unmount, oder `erase()` vor dem Löschen): `save()` oben hat die neue
+    // Position in jedem dieser Fälle schon dauerhaft im Modell hinterlegt, das Protokoll
+    // muss also auch in jedem Fall damit übereinstimmen (Codex-Review PR #80).
+    function finish() {
+      if (lastPosition.x !== startPosition.x || lastPosition.y !== startPosition.y) {
+        logRbd('rbd-block-moved', [nodeId], { position: lastPosition })
+      }
+    }
     cancelTracking.current?.()
-    cancelTracking.current = track(
+    const stop = track(
       (move) => {
-        const point = toCanvas(move.clientX, move.clientY)
-        save(setNodePosition(diagram, nodeId, {
-          x: Math.max(0, startPosition.x + point.x - start.x),
-          y: Math.max(0, startPosition.y + point.y - start.y),
-        }))
+        lastPosition = positionAt(move.clientX, move.clientY)
+        save(setNodePosition(diagram, nodeId, lastPosition))
       },
-      () => { cancelTracking.current = null },
-      () => { cancelTracking.current = null },
+      () => { cancelTracking.current = null; finish() },
+      () => { cancelTracking.current = null; finish() },
     )
+    // `track()`s zurückgegebene Stop-Funktion ruft bei einem direkten, externen Aufruf
+    // bewusst weder `onEnd` noch `onCancel` auf (geteilter Vertrag mit dem Fehlerbaum übers
+    // Verbinden, #61) -- dieser Wrapper schließt genau diese Lücke für das Verschieben, statt
+    // den gemeinsamen `track()`-Vertrag selbst zu ändern.
+    cancelTracking.current = () => { stop(); cancelTracking.current = null; finish() }
   }
   /**
    * Verbinden per durchgehendem Ziehen, genau wie im Fehlerbaum (`startConnection` in
@@ -185,8 +234,18 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     cancelTracking.current = null
     const node = diagram.nodes[selection]
     const edge = diagram.edges.find(item => item.id === selection)
-    if (node) save(removeNode(diagram, node.id))
-    else if (edge) save(removeEdge(diagram, edge.id))
+    if (node) {
+      // Wie im Fehlerbaum (`fault-tree-element-deleted`): auch die jeweils andere Seite
+      // jeder mitgelöschten Verbindung protokollieren, nicht nur den Block selbst --
+      // sonst fehlt einem aus dem Log rekonstruierten Regressionstest, was gerade
+      // getrennt wurde. Keine `details`: die Identitäten sagen schon alles.
+      const severed = diagram.edges.filter(e => e.from === node.id || e.to === node.id).flatMap(e => [e.from, e.to])
+      save(removeNode(diagram, node.id))
+      logRbd('rbd-block-deleted', [node.id, ...severed])
+    } else if (edge) {
+      save(removeEdge(diagram, edge.id))
+      logRbd('rbd-disconnected', [edge.from, edge.to], { from: edge.from, to: edge.to })
+    }
     select(undefined)
     setMessage('')
   }
