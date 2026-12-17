@@ -116,14 +116,54 @@ describe('Zuverlässigkeitsdiagramm-Editor: fachliche Protokollierung (#54)', ()
     fireEvent.pointerCancel(window) // Abgebrochen.
     const block1 = screen.getByRole('button', { name: 'Block 1' })
     fireEvent.pointerDown(block1, { button: 0, clientX: 10, clientY: 10 })
-    fireEvent.pointerMove(window, { clientX: 30, clientY: 30 })
-    fireEvent.pointerUp(window, { clientX: 10, clientY: 10 }) // Zurück zur Startposition.
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 10 }) // Kein pointermove: keine echte Bewegung.
     expect(entries()).toHaveLength(before)
     connectRbd('Block 1', 'Block 2')
     const connected = entries().length
     connectRbd('Block 1', 'Block 2') // Bereits verbunden.
     connectRbd('Block 1', 'Block 1') // Gleicher Block.
     expect(entries()).toHaveLength(connected)
+  })
+
+  it('logs the actually saved position, not one recomputed at release from a since-scrolled canvas (Codex-Review PR #80)', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Debug-Modus' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    const rect = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} }
+    vi.spyOn(screen.getByLabelText('Diagrammfläche'), 'getBoundingClientRect').mockImplementation(() => rect)
+    const block1 = screen.getByRole('button', { name: 'Block 1' })
+    fireEvent.pointerDown(block1, { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 10 }) // Block 1: (32,32) -> (72,32).
+    // Zeichenfläche scrollt 250px, ohne dass sich der Zeiger weiterbewegt -- im echten
+    // Chromium reproduziert (Codex-Review PR #80): die Bounding-Rect ändert sich dadurch,
+    // die zuletzt im Modell gespeicherte Position aber nicht.
+    rect.left = -250
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 10 })
+    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '72px', top: '32px' })
+    expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 72, y: 32 } } })
+  })
+
+  it('logs a move that is retained despite pointercancel or a tab switch mid-drag, instead of silently losing it (Codex-Review PR #80)', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Debug-Modus' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Block 1' }), { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 10 }) // (32,32) -> (62,32).
+    fireEvent.pointerCancel(window)
+    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '62px', top: '32px' })
+    expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 62, y: 32 } } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    const beforeSwitch = entries().length
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Block 2' }), { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 10 }) // (222,32) -> (252,32).
+    fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' })) // Unmountet den RBD-Reiter.
+    // +2: App.tsx protokolliert den Reiterwechsel selbst bereits ("tab-selected:..."),
+    // danach erst die beim Unmount nachgezogene Bewegung.
+    expect(entries().length).toBe(beforeSwitch + 2)
+    expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 252, y: 32 } } })
   })
 
   it('stores no ordinary RBD actions with debugging disabled', () => {

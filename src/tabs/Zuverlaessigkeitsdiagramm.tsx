@@ -149,18 +149,37 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
       const point = toCanvas(clientX, clientY)
       return { x: Math.max(0, startPosition.x + point.x - start.x), y: Math.max(0, startPosition.y + point.y - start.y) }
     }
+    // Die zuletzt tatsächlich gespeicherte Position merken und genau die protokollieren
+    // (Codex-Review PR #80) -- nicht beim Loslassen anhand der dortigen Zeigerposition neu
+    // berechnen: ein Scroll der Zeichenfläche ohne weitere Zeigerbewegung verändert sonst
+    // nur das, was `positionAt()` beim Loslassen liefert, nicht die tatsächlich im Modell
+    // gespeicherte Position (die seit der letzten echten Bewegung unverändert ist) -- Log
+    // und Projektstand liefen dadurch auseinander.
+    let lastPosition = startPosition
+    // Protokolliert das Ergebnis, nicht jede Zeigerbewegung (#54) -- unabhängig davon, ob
+    // regulär losgelassen, per `pointercancel` abgebrochen oder von außen gestoppt wird
+    // (Reiterwechsel/Unmount, oder `erase()` vor dem Löschen): `save()` oben hat die neue
+    // Position in jedem dieser Fälle schon dauerhaft im Modell hinterlegt, das Protokoll
+    // muss also auch in jedem Fall damit übereinstimmen (Codex-Review PR #80).
+    function finish() {
+      if (lastPosition.x !== startPosition.x || lastPosition.y !== startPosition.y) {
+        logRbd('rbd-block-moved', [nodeId], { position: lastPosition })
+      }
+    }
     cancelTracking.current?.()
-    cancelTracking.current = track(
-      (move) => save(setNodePosition(diagram, nodeId, positionAt(move.clientX, move.clientY))),
-      (end) => {
-        cancelTracking.current = null
-        // Nur das Ergebnis protokollieren, nicht jede Zeigerbewegung (#54) -- analog zu
-        // `startMove` im Fehlerbaum, das ebenfalls erst beim Loslassen loggt.
-        const next = positionAt(end.clientX, end.clientY)
-        if (next.x !== startPosition.x || next.y !== startPosition.y) logRbd('rbd-block-moved', [nodeId], { position: next })
+    const stop = track(
+      (move) => {
+        lastPosition = positionAt(move.clientX, move.clientY)
+        save(setNodePosition(diagram, nodeId, lastPosition))
       },
-      () => { cancelTracking.current = null },
+      () => { cancelTracking.current = null; finish() },
+      () => { cancelTracking.current = null; finish() },
     )
+    // `track()`s zurückgegebene Stop-Funktion ruft bei einem direkten, externen Aufruf
+    // bewusst weder `onEnd` noch `onCancel` auf (geteilter Vertrag mit dem Fehlerbaum übers
+    // Verbinden, #61) -- dieser Wrapper schließt genau diese Lücke für das Verschieben, statt
+    // den gemeinsamen `track()`-Vertrag selbst zu ändern.
+    cancelTracking.current = () => { stop(); cancelTracking.current = null; finish() }
   }
   /**
    * Verbinden per durchgehendem Ziehen, genau wie im Fehlerbaum (`startConnection` in
