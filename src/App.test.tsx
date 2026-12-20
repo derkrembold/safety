@@ -18,6 +18,9 @@ describe('App tab navigation', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Binary Decision Diagram' }),
     )
+    // Seit #85 lässt sich der Fehlerbaum nur gültig verlassen; sicherstellen, dass der
+    // Wechsel hier wirklich stattfindet und der Test nicht nur zufällig grün bleibt.
+    expect(screen.getByRole('heading', { name: 'Binary Decision Diagram' })).toBeInTheDocument()
     await userEvent.click(
       screen.getByRole('button', { name: 'Fehlerbaumanalyse' }),
     )

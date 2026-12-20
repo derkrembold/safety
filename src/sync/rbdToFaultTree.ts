@@ -42,7 +42,7 @@ export function rbdBlockingMessage(diagram: DiagramDocument, registry: Component
   }
   const blocks = nodes.filter(node => !isRbdTerminal(node.kind))
   const unnamed = blocks.filter(node => node.componentRef === undefined || !Object.hasOwn(registry, node.componentRef))
-  if (unnamed.length) problems.push(`${list(unnamed.map(node => name(node.id)))} ohne Komponente.`)
+  if (unnamed.length) problems.push(`${quotedList(unnamed.map(node => name(node.id)))} ohne Komponente.`)
   if (!blocks.length) problems.push('Es gibt noch keinen Block.')
   problems.push(...rbdTerminalProblems(diagram))
   const anfang = nodes.find(node => node.kind === RBD_START)
@@ -65,14 +65,14 @@ export function rbdBlockingMessage(diagram: DiagramDocument, registry: Component
     const ends = nodes.filter(node => successorsOf(diagram, node.id).length === 0 &&
       node !== ende && !(looseAnfang && node === anfang))
     if (anfang && starts.length) {
-      problems.push(`${list(starts.map(node => name(node.id)))} ${has(['hat', 'haben'], starts)} keinen Eingang. Jeder Block muss vom Anfang aus erreichbar sein.`)
+      problems.push(`${quotedList(starts.map(node => name(node.id)))} ${has(['hat', 'haben'], starts)} keinen Eingang. Jeder Block muss vom Anfang aus erreichbar sein.`)
     } else if (!anfang && starts.length > 1) {
-      problems.push(`${list(starts.map(node => name(node.id)))} ${starts.length === 2 ? 'haben beide' : 'haben alle'} keinen Eingang. Nur der Startblock darf ohne Eingang sein. Für eine Parallelschaltung am Anfang einen Anfang aus der Palette setzen.`)
+      problems.push(`${quotedList(starts.map(node => name(node.id)))} ${starts.length === 2 ? 'haben beide' : 'haben alle'} keinen Eingang. Nur der Startblock darf ohne Eingang sein. Für eine Parallelschaltung am Anfang einen Anfang aus der Palette setzen.`)
     }
     if (ende && ends.length) {
-      problems.push(`${list(ends.map(node => name(node.id)))} ${has(['hat', 'haben'], ends)} keinen Ausgang. Jeder Block muss zum Ende führen.`)
+      problems.push(`${quotedList(ends.map(node => name(node.id)))} ${has(['hat', 'haben'], ends)} keinen Ausgang. Jeder Block muss zum Ende führen.`)
     } else if (!ende && ends.length > 1) {
-      problems.push(`${list(ends.map(node => name(node.id)))} ${ends.length === 2 ? 'haben beide' : 'haben alle'} keinen Ausgang. Nur der Endblock darf ohne Ausgang sein. Für eine Parallelschaltung am Schluss ein Ende aus der Palette setzen.`)
+      problems.push(`${quotedList(ends.map(node => name(node.id)))} ${ends.length === 2 ? 'haben beide' : 'haben alle'} keinen Ausgang. Nur der Endblock darf ohne Ausgang sein. Für eine Parallelschaltung am Schluss ein Ende aus der Palette setzen.`)
     }
   }
   if (!problems.length) return undefined
@@ -88,7 +88,7 @@ function blockName(node: DiagramNode | undefined, registry: ComponentRegistry): 
   return node.label ?? component?.name ?? node.kind
 }
 
-function list(names: readonly string[]): string {
+export function quotedList(names: readonly string[]): string {
   const quoted = names.map(name => `„${name}“`)
   return quoted.length < 2 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} und ${quoted.at(-1)}`
 }
@@ -243,7 +243,8 @@ export function faultTreeMatches(fehlerbaum: DiagramDocument, rbd: DiagramDocume
     buildBdd(rbdFailureExpression(rbd, registry), { variableOrder: restrictedTo(rbdVariables) }))
 }
 
-export type LeaveRbd =
+/** What leaving a tab has to do (Konzept.md): nothing, block with a message, or derive. */
+export type LeaveTab =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'blocked'; readonly message: string }
   | { readonly kind: 'derive'; readonly project: Project; readonly confirm?: string }
@@ -260,7 +261,7 @@ export function leaveRbd(
   project: Project,
   entered: DiagramDocument | undefined,
   options: { maxElements?: number } = {},
-): LeaveRbd {
+): LeaveTab {
   const rbd = project.diagrams[RBD] ?? emptyDiagram()
   if (contentSignature(rbd) === contentSignature(entered)) return { kind: 'unchanged' }
   const message = rbdBlockingMessage(rbd, project.components)

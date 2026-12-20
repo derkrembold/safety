@@ -16,6 +16,7 @@ import { ShortcutsOverview } from './shell/ShortcutsOverview'
 import type { Command } from './shell/commands'
 import type { DiagramDocument } from './core/diagram'
 import { leaveRbd } from './sync/rbdToFaultTree'
+import { leaveFaultTree } from './sync/faultTreeToRbd'
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'fehlerbaum', label: 'Fehlerbaumanalyse' },
@@ -33,6 +34,8 @@ function App() {
   const [switchMessage, setSwitchMessage] = useState<string | null>(null)
   /** Content of the block diagram when its tab was entered (or the project imported), see `selectTab`. */
   const enteredRbd = useRef<DiagramDocument | undefined>(undefined)
+  /** Same for the fault tree, which is the tab the app starts in (#85). */
+  const enteredFehlerbaum = useRef<DiagramDocument | undefined>(undefined)
   const handleTreeChange = useCallback((tree: FaultTree) => {
     setProject((current) => tree.toProject(current))
   }, [])
@@ -55,14 +58,20 @@ function App() {
     appLogger.logAction('project-parameters-updated', { details: { ...parameters } })
   }
   /**
-   * Konzept.md (#58): the active tab is the source. Leaving the block diagram after a
-   * content change derives the fault tree from it; an incomplete diagram cannot be left,
-   * and overwriting a fault tree that does not match it needs confirmation.
+   * Konzept.md (#58, #85): the active tab is the source. Leaving the block diagram or the
+   * fault tree after a content change derives the other one; an incomplete diagram cannot
+   * be left, and overwriting a target that does not match needs confirmation.
    */
   function selectTab(next: TabId) {
     if (next === activeTab) return
-    if (activeTab === 'zuverlaessigkeitsdiagramm') {
-      const result = leaveRbd(project, enteredRbd.current)
+    let nextProject = project
+    const leaving = activeTab === 'zuverlaessigkeitsdiagramm'
+      ? { result: leaveRbd(project, enteredRbd.current), target: 'fehlerbaum' as const }
+      : activeTab === 'fehlerbaum'
+        ? { result: leaveFaultTree(project, enteredFehlerbaum.current), target: 'zuverlaessigkeitsdiagramm' as const }
+        : undefined
+    if (leaving) {
+      const { result, target } = leaving
       if (result.kind === 'blocked') {
         setSwitchMessage(`Reiterwechsel nicht möglich. ${result.message}`)
         appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message: result.message } })
@@ -70,24 +79,27 @@ function App() {
       }
       if (result.kind === 'failed') {
         setSwitchMessage(`Reiterwechsel nicht möglich. ${result.message}`)
-        appLogger.logError('diagram-derivation-failed', result.error, { details: { from: activeTab, to: 'fehlerbaum' } })
+        appLogger.logError('diagram-derivation-failed', result.error, { details: { from: activeTab, to: target } })
         return
       }
       if (result.kind === 'derive') {
         if (result.confirm && !window.confirm(result.confirm)) {
-          appLogger.logAction('diagram-derivation-declined', { details: { from: activeTab, to: 'fehlerbaum' } })
+          appLogger.logAction('diagram-derivation-declined', { details: { from: activeTab, to: target } })
           return
         }
-        setProject(result.project)
-        const derived = result.project.diagrams.fehlerbaum!
+        nextProject = result.project
+        setProject(nextProject)
+        const derived = nextProject.diagrams[target]!
         appLogger.logAction('diagram-derived', {
           nodeIds: Object.values(derived.nodes).map((node) => node.id),
           componentIds: [...new Set(Object.values(derived.nodes).flatMap((node) => node.componentRef ?? []))],
-          details: { from: activeTab, to: 'fehlerbaum', nodes: Object.keys(derived.nodes).length, edges: derived.edges.length },
+          details: { from: activeTab, to: target, nodes: Object.keys(derived.nodes).length, edges: derived.edges.length },
         })
       }
     }
-    if (next === 'zuverlaessigkeitsdiagramm') enteredRbd.current = project.diagrams.zuverlaessigkeitsdiagramm
+    // Baseline for the next "changed since entering" check: the state as it is shown now.
+    if (next === 'zuverlaessigkeitsdiagramm') enteredRbd.current = nextProject.diagrams.zuverlaessigkeitsdiagramm
+    if (next === 'fehlerbaum') enteredFehlerbaum.current = nextProject.diagrams.fehlerbaum
     setSwitchMessage(null)
     appLogger.logAction(`tab-selected:${next}`)
     setActiveTab(next)
@@ -161,6 +173,7 @@ function App() {
         setProject(loaded)
         // Import changes nothing by itself (Konzept.md): the loaded diagram is the new baseline.
         enteredRbd.current = loaded.diagrams.zuverlaessigkeitsdiagramm
+        enteredFehlerbaum.current = loaded.diagrams.fehlerbaum
         setSwitchMessage(null)
         setImportRevision((revision) => revision + 1)
       })
