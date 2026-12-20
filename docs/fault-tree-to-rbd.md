@@ -107,7 +107,7 @@ weil in dieser Session kein Browser-Werkzeug verfügbar ist.
    unverändert. Die Spaltenberechnung nutzt jetzt Nachfolgerlisten statt für jedes Element
    alle Verbindungen zu durchsuchen.
 
-Neue Tests (3): Typumstellung zählt nicht als Änderung (Einheit und Oberfläche: Import mit
+Neue Tests (4): Typumstellung zählt nicht als Änderung (Einheit und Oberfläche: Import mit
 älteren Typen, Sensor verschieben, Zuverlässigkeitsdiagramm samt Anordnung bleibt, keine
 Rückfrage); `ODER(UND(a0…a399), UND(b0…b399))` bricht schnell mit Meldung ab; 20×20 liegt
 innerhalb der Grenze und wird mit 440 Verbindungen in vier Spalten abgeleitet. Gegen den
