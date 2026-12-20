@@ -36,33 +36,35 @@ beide keinen Eingang. Nur der Startblock darf ohne Eingang sein. …“
 
 ## Übersetzung
 
-`rbdGateTree()` arbeitet auf der logischen Funktion, nicht auf der Zeichnung:
+`rbdGateTree()` arbeitet auf dem Logikausdruck, nicht auf der Zeichnung:
 
-1. Ausfallfunktion des Diagramms wie bisher für die Ergebnisse (`rbdFailureExpression()`,
-   aus `buildBddFromRbdDiagram()` herausgelöst).
-2. Minimale Schnittmengen der Funktion und minimale Pfadmengen (Schnittmengen der dualen
-   Funktion), beide über das vorhandene `minimalCutSets()`.
-3. `readOnceTree()` in `src/core/logic/readOnce.ts` zerlegt rekursiv: Zerfallen die
-   Schnittmengen in Gruppen ohne gemeinsame Komponenten, ist das eine **Serie → ODER**.
-   Zerfallen die Pfadmengen so, ist es eine **Parallelschaltung → UND**. Für monotone
-   Funktionen trifft genau eins von beiden zu, solange die Struktur Serie/Parallel ist.
-4. Wo keins von beiden zerfällt (Brückenschaltung, oder dieselbe Komponente an mehreren
-   Stellen), wird dieser Teil als ODER seiner minimalen Schnittmengen dargestellt. Das ist
-   immer korrekt, aber weniger anschaulich.
+1. Ausfallausdruck des Diagramms wie bisher für die Ergebnisse (`rbdFailureExpression()`,
+   aus `buildBddFromRbdDiagram()` herausgelöst). Pro Block gilt
+   `ausgefallen(n) = n ODER (UND über alle Nachfolger)`, gemeinsame Teile werden geteilt.
+2. `factorExpression()` in `src/core/logic/factor.ts` vereinfacht diesen Ausdruck von unten
+   nach oben mit drei algebraischen Regeln:
+   - **Zusammenfassen:** `ODER(a, ODER(b, c)) = ODER(a, b, c)`, ebenso für UND.
+   - **Absorption:** `ODER(x, UND(x, y)) = x`, ebenso dual.
+   - **Ausklammern:** `UND(ODER(a, x), ODER(b, x)) = ODER(x, UND(a, b))`, ebenso dual.
+   Gleiche Teilausdrücke werden dabei als ein Objekt geführt, sodass sie erkannt werden.
+3. Das Ergebnis wird zum Baum aufgefaltet. Kinder sind in Flussrichtung sortiert.
 
-Weil die Zerlegung auf der Funktion arbeitet, wird auch eine vollständig überkreuzte
-Verschaltung richtig erkannt. Derks Beispiel vom 20.12.2026 (drei Parallelpaare, jeder
-Block eines Paars mit beiden Blöcken des nächsten verbunden) ergibt
-`ODER(B7, UND(B1,B4), UND(B2,B5), UND(B3,B6), B8)`, obwohl der Graph selbst keine reine
-Serien-/Parallelschaltung ist.
+Über das Ausklammern entsteht wieder die Serien-/Parallelform: Serie → ODER,
+Parallelschaltung → UND. Das gilt auch für eine vollständig überkreuzte Verschaltung. Derks
+Beispiel vom 20.12.2026 (drei Parallelpaare, jeder Block eines Paars mit beiden Blöcken
+des nächsten verbunden) ergibt `ODER(B7, UND(B1,B4), UND(B2,B5), UND(B3,B6), B8)`, obwohl
+der Graph selbst keine reine Serien-/Parallelschaltung ist.
 
 Folgen dieser Entscheidung:
 
-- Logisch überflüssige Blöcke verschwinden. Beispiel: `A` in Serie mit `(A parallel B)`
-  ist logisch nur `A`, `B` taucht im Fehlerbaum nicht auf.
-- Dieselbe Komponente auf mehreren Zweigen wird zu einem Eingangsereignis zusammengefasst,
-  soweit die Funktion das hergibt. Die Komponentenidentität bleibt immer erhalten, es
-  entstehen keine Kopien in der Registry.
+- Bei einer Brückenschaltung lässt sich das Querglied nicht ausklammern. Es erscheint
+  dann zweimal als Eingangsereignis (dieselbe Komponente), zum Beispiel
+  `ODER(s, UND(ODER(a, UND(c, d)), ODER(b, d)), e)`. Das ist korrekt und bleibt lesbar.
+- Dieselbe Komponente auf mehreren Zweigen wird zusammengefasst, soweit die Algebra das
+  hergibt. Die Komponentenidentität bleibt immer erhalten, es entstehen keine Kopien in der
+  Registry.
+- Wird beim Auffalten der Baum größer als 2000 Elemente, bricht die Ableitung kontrolliert
+  ab (siehe Codex-Befunde).
 
 ## Fehlerbaum-Dokument
 
@@ -84,23 +86,65 @@ Folgen dieser Entscheidung:
 - Komponenten, die nur im überschriebenen Fehlerbaum vorkamen, bleiben in der Registry,
   genau wie beim Löschen von Elementen bisher auch.
 
+## Codex-Befunde (PR #87)
+
+Die erste Fassung zerlegte die Funktion über ihre minimalen Schnitt- und Pfadmengen.
+Codex fand zwei P2-Befunde:
+
+- **[P2] Exponentielle Laufzeit.** Die Dualisierung des Ausdrucks für die Pfadmengen
+  kopierte gemeinsam genutzte Teilausdrücke pro Vorkommen neu. Bei verketteten Diamanten
+  wuchs die Laufzeit wieder exponentiell, derselbe Fehler, den PR #78 für die
+  Ergebnisberechnung schon behoben hatte. Gemessen von Codex: 16 Diamanten ca. 275 ms,
+  obwohl die Funktion nur eine Variable hat.
+- **[P2] Unbehandelter Fehler beim Reiterwechsel.** Selbst bei korrekter Dualisierung hat
+  eine Serie von n Parallelpaaren 2ⁿ minimale Pfadmengen. Ab etwa 12 Paaren griff die
+  Arbeitsgrenze von `minimalCutSets()`. Die Ausnahme wurde nicht abgefangen: kein Wechsel,
+  keine Meldung, nur ein Fehler in der Browser-Konsole.
+
+Behebung:
+
+- Die Zerlegung über Schnitt- und Pfadmengen ist ersetzt durch das Ausklammern direkt auf
+  dem geteilten Logikausdruck (`factorExpression()`, siehe oben). Das zählt keine Mengen
+  mehr auf und ist polynomiell in der Diagrammgröße.
+- Die Prüfung „passt der Fehlerbaum“ vergleicht jetzt die kanonischen BDDs beider
+  Darstellungen statt der Schnittmengen, mit den Variablen in Flussrichtung des
+  Zuverlässigkeitsdiagramms. In alphabetischer Reihenfolge (a0…a29, b0…b29) lägen die
+  Partner eines Paars weit auseinander, das BDD sprengte sein Knotenlimit, und jeder
+  abgeleitete Fehlerbaum eines solchen Modells sähe fälschlich unabhängig aus.
+- Scheitert die Ableitung trotzdem an einer Grenze, liefert `leaveRbd()` den Fall
+  `failed`. Die App bleibt im Reiter, zeigt „Der Fehlerbaum konnte nicht abgeleitet werden
+  (…). Zuverlässigkeitsdiagramm und bisheriger Fehlerbaum bleiben unverändert.“ und
+  protokolliert den Fehler mit `appLogger.logError` (auch ohne Debug-Modus).
+
+Bekannte, davon unabhängige Grenze: Die Ergebnisberechnung (R(t), PFDavg) in beiden Reitern
+ordnet die BDD-Variablen weiterhin alphabetisch nach Komponentenkennung und kann bei vielen
+Parallelpaaren ihr Knotenlimit erreichen. Das bestand schon vor diesem Issue.
+
 ## Verifikation am 20. Dezember 2026
 
-359 Tests in 34 Dateien bestanden. Neu sind:
+366 Tests in 35 Dateien bestanden. Neu sind:
 
-- `src/sync/rbdToFaultTree.test.ts` (20): Serie, Parallel, verschachtelt, überkreuzte
+- `src/sync/rbdToFaultTree.test.ts` (24): Serie, Parallel, verschachtelt, überkreuzte
   Parallelpaare, einzelner Block, Brücke, mehrfach verwendete Komponente, gleiche
   Ergebnisse (R(t), PFDavg) in beiden Reitern, ladbar im Fehlerbaum-Editor mit TOP oben,
-  Kommentare bleiben, Meldungstexte, sowie alle Fälle von `leaveRbd()`.
+  Kommentare bleiben, Meldungstexte, alle Fälle von `leaveRbd()`, sowie die
+  Regressionsfälle aus dem Review: 25 verkettete Diamanten mit einer Komponente (76
+  Blöcke), 30 Parallelpaare in Serie, Codex' 13-Diamanten-Fall und eine absichtlich
+  erreichte Ableitungsgrenze.
 - `src/sync/rbdToFaultTree.integration.test.tsx` (9) über die echte Oberfläche: Ableitung
   beim Wechsel, verhinderter Wechsel mit Meldung (auch über die Befehlspalette), leeres
   Diagramm, Anordnung des Fehlerbaums bleibt beim reinen Verschieben erhalten,
   Protokollierung, Import ohne Änderung, Rückfrage mit Ablehnen und Zustimmen, keine
   Rückfrage bei abgeleitetem Fehlerbaum.
+- `src/sync/rbdToFaultTree.limits.test.tsx` (3): gezielt ausgelöste Ableitungsgrenze über
+  Reiterleiste und Befehlspalette; Meldung, Fehlerprotokoll und unveränderte Diagramme.
 
-Revert-Probe: Gegen das alte `App.tsx` schlagen 7 der 9 Oberflächentests fehl. Die beiden
-übrigen (leeres Diagramm, Import ohne Änderung) prüfen, dass die neue Logik nicht zu viel
-tut, und sind deshalb auch mit dem alten Stand erfüllt.
+Revert-Proben:
+- Gegen das alte `App.tsx` schlagen 7 der 9 Oberflächentests fehl. Die beiden übrigen
+  (leeres Diagramm, Import ohne Änderung) prüfen, dass die neue Logik nicht zu viel tut.
+- Gegen die erste Fassung der Umwandlung bricht `rbdToFaultTree.test.ts` mit
+  „JavaScript heap out of memory“ ab, die von Codex gemeldete Explosion.
+- Ohne die Behandlung von `failed` in `App.tsx` schlagen alle 3 Grenztests fehl.
 
 Angepasste bestehende Tests: Drei Tests verließen den Reiter mit zwei unverbundenen
 Blöcken. Seit der Wechselsperre wären zwei davon nur noch zufällig durchgelaufen, ohne den

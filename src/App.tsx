@@ -68,6 +68,11 @@ function App() {
         appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message: result.message } })
         return
       }
+      if (result.kind === 'failed') {
+        setSwitchMessage(`Reiterwechsel nicht möglich. ${result.message}`)
+        appLogger.logError('diagram-derivation-failed', result.error, { details: { from: activeTab, to: 'fehlerbaum' } })
+        return
+      }
       if (result.kind === 'derive') {
         if (result.confirm && !window.confirm(result.confirm)) {
           appLogger.logAction('diagram-derivation-declined', { details: { from: activeTab, to: 'fehlerbaum' } })

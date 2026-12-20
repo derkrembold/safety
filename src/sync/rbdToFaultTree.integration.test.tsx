@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { createEmptyProject } from '../core'
@@ -106,7 +106,8 @@ describe('Reiterwechsel aus dem Zuverlässigkeitsdiagramm (#58)', () => {
     const actions = appLogger.getEntries().slice(before).map((entry) => entry.action)
     expect(actions).toEqual(expect.arrayContaining(['tab-switch-blocked', 'diagram-derived']))
     expect(actions.indexOf('tab-switch-blocked')).toBeLessThan(actions.indexOf('diagram-derived'))
-    appLogger.setDebugEnabled(false)
+    // Innerhalb von act(): Der Debug-Schalter ist ein externer Store, den die App abonniert.
+    act(() => { appLogger.setDebugEnabled(false) })
   })
 })
 

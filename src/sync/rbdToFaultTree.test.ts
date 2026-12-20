@@ -70,12 +70,12 @@ describe('Ableitung Zuverlässigkeitsdiagramm → Fehlerbaum (#58)', () => {
     expect(shape(derived(source).fehlerbaum, source.project)).toBe('a')
   })
 
-  it('fällt bei einer Brückenschaltung auf die Minimalschnitte zurück und bleibt äquivalent', () => {
+  it('stellt eine Brückenschaltung äquivalent dar, das Querglied erscheint zweimal', () => {
     // Klassische Brücke: s -> {a, b}, a -> c, b -> d, a -> d (Querverbindung), {c, d} -> e.
     const source = rbd('s>a s>b a>c b>d a>d c>e d>e')
     const { fehlerbaum, project } = derived(source)
     expect(faultTreeMatches(fehlerbaum, source.diagram, project.components)).toBe(true)
-    expect(shape(fehlerbaum, source.project)).toMatch(/^ODER\(/)
+    expect(shape(fehlerbaum, source.project)).toBe('ODER(s, UND(ODER(a, UND(c, d)), ODER(b, d)), e)')
   })
 
   it('nutzt eine mehrfach verwendete Komponente als ein und dieselbe Identität', () => {
@@ -96,6 +96,48 @@ describe('Ableitung Zuverlässigkeitsdiagramm → Fehlerbaum (#58)', () => {
       expect(fromTree.reliability.value).toBeCloseTo(fromRbd.reliability.value!, 12)
       expect(fromTree.pfd.value).toBeCloseTo(fromRbd.pfd.value!, 12)
     }
+  })
+
+  /** k verkettete Diamanten m0 -> {a_i, b_i} -> m_{i+1}. */
+  function diamonds(k: number): string {
+    return Array.from({ length: k }, (_, i) => `m${i}>a${i} m${i}>b${i} a${i}>m${i + 1} b${i}>m${i + 1}`).join(' ')
+  }
+
+  it('bleibt bei 25 verketteten Diamanten mit einer einzigen Komponente schnell (Regressionsfall aus #78, Codex-Review PR #87)', () => {
+    const names = diamonds(25).split(/[ >]/)
+    const source = rbd(diamonds(25), [], Object.fromEntries(names.map(name => [name, 'p'])))
+    expect(Object.keys(source.diagram.nodes)).toHaveLength(76)
+    const started = performance.now()
+    expect(shape(derived(source).fehlerbaum, source.project)).toBe('p')
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it('leitet eine lange Serie von Parallelpaaren ab, ohne Pfadmengen aufzuzählen (Codex-Review PR #87)', () => {
+    // 30 Paare: 2^30 minimale Pfadmengen, aber nur 30 Schnittmengen der Größe 2.
+    const source = rbd(diamonds(30))
+    const started = performance.now()
+    const { fehlerbaum, project } = derived(source)
+    expect(performance.now() - started).toBeLessThan(1000)
+    const text = shape(fehlerbaum, source.project)
+    expect(text.startsWith('ODER(m0, UND(a0, b0), m1, UND(a1, b1), m2')).toBe(true)
+    expect(text.match(/UND/g)).toHaveLength(30)
+    expect(faultTreeMatches(fehlerbaum, source.diagram, project.components)).toBe(true)
+    // Ergebnisse nur an 8 Paaren vergleichen: Die Ergebnis-BDDs ordnen Variablen
+    // alphabetisch (a0..a29, b0..), was bei 30 Paaren ihr Knotenlimit sprengt -- in
+    // beiden Reitern gleichermaßen, unabhängig von dieser Ableitung.
+    const small = derived(rbd(diamonds(8))).project
+    expect(calculateResults(small, 'fehlerbaum').reliability.value)
+      .toBeCloseTo(calculateResults(small, 'zuverlaessigkeitsdiagramm').reliability.value!, 12)
+  })
+
+  it('leitet Codex\' Fall ab: 13 Diamanten mit gemeinsamer Zwischenkomponente, ein Zweig der letzten Stufe gelöscht', () => {
+    const edges = diamonds(13).split(' ').filter(pair => !pair.includes('b12')).join(' ')
+    const shared = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`m${i}`, 'm']))
+    const source = rbd(edges, [], shared)
+    const { fehlerbaum, project } = derived(source)
+    expect(faultTreeMatches(fehlerbaum, source.diagram, project.components)).toBe(true)
+    expect(calculateResults(project, 'fehlerbaum').reliability.value)
+      .toBeCloseTo(calculateResults(project, 'zuverlaessigkeitsdiagramm').reliability.value!, 12)
   })
 
   it('erzeugt einen Fehlerbaum, den der Fehlerbaum-Editor laden kann, mit TOP oben', () => {
@@ -187,6 +229,24 @@ describe('Verlassen des Reiters Zuverlässigkeitsdiagramm (#58)', () => {
     if (result.kind !== 'derive') return
     expect(result.confirm).toBeUndefined()
     expect(Object.keys(result.project.diagrams.fehlerbaum!.nodes)).toHaveLength(0)
+  })
+
+  it('bricht bei einer Ableitungsgrenze ab und lässt beide Diagramme unverändert (Codex-Review PR #87)', () => {
+    const before = derived(rbd('x>y'))
+    const source = rbd('a>b b>c')
+    const project = {
+      ...source.project,
+      components: { ...source.project.components, ...before.project.components },
+      diagrams: { ...source.project.diagrams, fehlerbaum: before.fehlerbaum },
+    }
+    const result = leaveRbd(project, emptyDiagram(), { maxElements: 2 })
+    expect(result.kind).toBe('failed')
+    if (result.kind !== 'failed') return
+    expect(result.message).toContain('konnte nicht abgeleitet werden')
+    expect(result.message).toContain('mehr als 2 Elemente')
+    // leaveRbd() verändert das übergebene Projekt nie, bei einem Fehler gibt es kein neues.
+    expect(project.diagrams.fehlerbaum).toBe(before.fehlerbaum)
+    expect(project.diagrams.zuverlaessigkeitsdiagramm).toBe(source.diagram)
   })
 
   it('leert den Fehlerbaum nicht, wenn im Zuverlässigkeitsdiagramm nie etwas gebaut wurde', () => {

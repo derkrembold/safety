@@ -1,8 +1,7 @@
-import { buildBdd, buildBddFromDiagram, minimalCutSets, rbdFailureExpression } from '../core/bdd'
+import { buildBdd, buildBddFromDiagram, rbdFailureExpression, type Bdd } from '../core/bdd'
 import { emptyDiagram, listNodes, predecessorsOf, successorsOf, type DiagramDocument, type DiagramNode, type Edge, type Point } from '../core/diagram'
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
-import type { LogicExpr } from '../core/logic/expr'
-import { readOnceTree, type GateTree } from '../core/logic/readOnce'
+import { factorExpression, type GateTree } from '../core/logic/factor'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
 import { findCycle } from '../core/validation'
@@ -70,11 +69,6 @@ function list(names: readonly string[]): string {
   return quoted.length < 2 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} und ${quoted.at(-1)}`
 }
 
-const dual = (expr: LogicExpr): LogicExpr =>
-  expr.kind === 'and' ? { kind: 'or', children: expr.children.map(dual) }
-    : expr.kind === 'or' ? { kind: 'and', children: expr.children.map(dual) }
-      : expr
-
 /** Components in flow order, so derived gates list their inputs from start to end. */
 function flowOrder(diagram: DiagramDocument): ComponentId[] {
   const indegree = new Map(listNodes(diagram).map(node => [node.id, predecessorsOf(diagram, node.id).length]))
@@ -93,11 +87,8 @@ function flowOrder(diagram: DiagramDocument): ComponentId[] {
 }
 
 /** The OR/AND structure of a complete, non-empty block diagram (Serie → ODER, Parallel → UND). */
-export function rbdGateTree(diagram: DiagramDocument, registry: ComponentRegistry): GateTree {
-  const failure = rbdFailureExpression(diagram, registry)
-  const cuts = minimalCutSets(buildBdd(failure))
-  const paths = minimalCutSets(buildBdd(dual(failure)))
-  return readOnceTree(cuts, paths, flowOrder(diagram))
+export function rbdGateTree(diagram: DiagramDocument, registry: ComponentRegistry, maxElements?: number): GateTree {
+  return factorExpression(rbdFailureExpression(diagram, registry), flowOrder(diagram), maxElements)
 }
 
 const LEVEL_HEIGHT = 120
@@ -115,6 +106,7 @@ export function deriveFaultTree(
   rbd: DiagramDocument,
   registry: ComponentRegistry,
   previous?: DiagramDocument,
+  maxElements?: number,
 ): DiagramDocument {
   const base: DiagramDocument = {
     ...emptyDiagram('derived'),
@@ -123,7 +115,7 @@ export function deriveFaultTree(
   }
   if (isEmptyDiagram(rbd)) return base
 
-  const tree = rbdGateTree(rbd, registry)
+  const tree = rbdGateTree(rbd, registry, maxElements)
   const nodes: Record<string, DiagramNode> = Object.create(null)
   const edges: Edge[] = []
   const layout: Record<string, Point> = Object.create(null)
@@ -174,26 +166,64 @@ export function deriveFaultTree(
   return { ...base, nodes, edges, layout }
 }
 
-/** Whether two diagrams describe the same system, compared by their minimal cut sets. */
-function cutKey(build: () => ReturnType<typeof buildBdd>): string | undefined {
+/**
+ * Canonical form of a BDD: for a fixed variable order a reduced ordered BDD is unique per
+ * function, so equal keys mean equal functions. Numbered in a fixed DFS
+ * order instead of nested strings, which would grow exponentially on shared nodes.
+ */
+function bddKey(bdd: Bdd): string {
+  const number = new Map<number, number>([[0, 0], [1, 1]])
+  const rows: string[] = []
+  const stack = [{ index: bdd.root, expanded: false }]
+  while (stack.length) {
+    const { index, expanded } = stack.pop()!
+    if (number.has(index)) continue
+    const node = bdd.nodes[index]!
+    if (node.kind !== 'decision') continue
+    if (expanded) {
+      number.set(index, number.size)
+      rows.push(`${node.component}:${number.get(node.low)}:${number.get(node.high)}`)
+    } else {
+      stack.push({ index, expanded: true }, { index: node.high, expanded: false }, { index: node.low, expanded: false })
+    }
+  }
+  return `${number.get(bdd.root)}|${rows.join(';')}`
+}
+
+function functionKey(build: () => Bdd): string | undefined {
   try {
-    return JSON.stringify(minimalCutSets(build()))
+    return bddKey(build())
   } catch {
     return undefined
   }
 }
 
+/**
+ * Whether the fault tree describes the same system as the block diagram. An incomplete
+ * fault tree, or one too large to compare, counts as not matching, so the user is asked.
+ *
+ * Both BDDs use the block diagram's flow order, so the two blocks of a parallel pair sit
+ * next to each other. The default alphabetical order separates them (a0..a29, b0..b29)
+ * and exceeds the node limit already for a few dozen pairs, which would make every
+ * derived fault tree of such a model look independent and prompt needlessly.
+ */
 export function faultTreeMatches(fehlerbaum: DiagramDocument, rbd: DiagramDocument, registry: ComponentRegistry): boolean {
   if (isEmptyDiagram(fehlerbaum)) return isEmptyDiagram(rbd)
   if (isEmptyDiagram(rbd)) return false
-  const left = cutKey(() => buildBddFromDiagram(fehlerbaum, registry))
-  return left !== undefined && left === cutKey(() => buildBdd(rbdFailureExpression(rbd, registry)))
+  const rbdVariables = flowOrder(rbd)
+  const treeVariables = [...new Set(listNodes(fehlerbaum).flatMap(node => node.componentRef ?? []))]
+  const order = [...rbdVariables, ...treeVariables.filter(id => !rbdVariables.includes(id))]
+  const restrictedTo = (used: readonly ComponentId[]) => order.filter(id => used.includes(id))
+  const left = functionKey(() => buildBddFromDiagram(fehlerbaum, registry, { variableOrder: restrictedTo(treeVariables) }))
+  return left !== undefined && left === functionKey(() =>
+    buildBdd(rbdFailureExpression(rbd, registry), { variableOrder: restrictedTo(rbdVariables) }))
 }
 
 export type LeaveRbd =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'blocked'; readonly message: string }
   | { readonly kind: 'derive'; readonly project: Project; readonly confirm?: string }
+  | { readonly kind: 'failed'; readonly message: string; readonly error: unknown }
 
 /**
  * What leaving the block-diagram tab has to do (Konzept.md, issue #58):
@@ -202,13 +232,29 @@ export type LeaveRbd =
  * that does not describe the system as it was on entering needs confirmation, e.g. an
  * independently built one from an older project file.
  */
-export function leaveRbd(project: Project, entered: DiagramDocument | undefined): LeaveRbd {
+export function leaveRbd(
+  project: Project,
+  entered: DiagramDocument | undefined,
+  options: { maxElements?: number } = {},
+): LeaveRbd {
   const rbd = project.diagrams[RBD] ?? emptyDiagram()
   if (contentSignature(rbd) === contentSignature(entered)) return { kind: 'unchanged' }
   const message = rbdBlockingMessage(rbd, project.components)
   if (message) return { kind: 'blocked', message }
   const previous = project.diagrams.fehlerbaum
-  const fehlerbaum = deriveFaultTree(rbd, project.components, previous)
+  let fehlerbaum: DiagramDocument
+  try {
+    fehlerbaum = deriveFaultTree(rbd, project.components, previous, options.maxElements)
+  } catch (error) {
+    // A valid diagram can still exceed a size limit. Nothing has been changed at this
+    // point, so both diagrams stay as they are (Codex-Review PR #87).
+    const reason = error instanceof Error ? error.message : String(error)
+    return {
+      kind: 'failed',
+      error,
+      message: `Der Fehlerbaum konnte nicht abgeleitet werden (${reason}). Zuverlässigkeitsdiagramm und bisheriger Fehlerbaum bleiben unverändert.`,
+    }
+  }
   const next: Project = {
     ...project,
     modifiedAt: new Date().toISOString(),
