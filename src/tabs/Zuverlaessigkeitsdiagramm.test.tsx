@@ -81,10 +81,13 @@ it('cancels pointer tracking on unmount, so a leftover drag cannot crash after s
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
   fireEvent.click(button('Block'))
   fireEvent.click(button('Block'))
+  // Seit #58 lässt sich der Reiter nur mit vollständigem Diagramm verlassen.
+  connect('Block 1', 'Block 2')
   // Verbindung beginnen, aber nicht loslassen -- dann den Reiter wechseln, was den
   // RBD-Editor unmountet (App.tsx rendert Reiter-Inhalte bedingt, kein display:none).
   fireEvent.pointerDown(button('Ausgang Block 1'), { button: 0, clientX: 10, clientY: 10 })
   fireEvent.click(button('Fehlerbaumanalyse'))
+  expect(screen.queryByLabelText('Diagrammfläche')).not.toBeInTheDocument()
   // Die alten window-Listener aus track() dürfen den Unmount nicht überleben; ohne
   // Cleanup griffe der Move-Callback auf das inzwischen null gewordene canvasRef zu.
   expect(() => fireEvent.pointerMove(window, { clientX: 50, clientY: 50 })).not.toThrow()
@@ -158,10 +161,12 @@ it('keeps the dragged position after switching tabs and does not move the other 
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
   fireEvent.click(button('Block'))
   fireEvent.click(button('Block'))
+  connect('Block 1', 'Block 2') // seit #58 nötig, um den Reiter verlassen zu können
   fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
   fireEvent.pointerMove(window, { clientX: 232, clientY: 232 })
   fireEvent.pointerUp(window, { clientX: 232, clientY: 232 })
   fireEvent.click(button('Fehlerbaumanalyse'))
+  expect(screen.queryByLabelText('Diagrammfläche')).not.toBeInTheDocument()
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
   expect(button('Block 1').parentElement).toHaveStyle({ left: '256px', top: '256px' })
   expect(button('Block 2').parentElement).toHaveStyle({ left: '246px', top: '56px' })

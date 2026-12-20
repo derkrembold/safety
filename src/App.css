@@ -36,6 +36,15 @@
   flex-wrap: wrap;
 }
 
+/* #58: Warum der Reiter (noch) nicht verlassen werden kann. */
+.tab-switch-message {
+  margin: 0 24px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  color: var(--text-h);
+}
+
 .tab {
   position: relative;
   padding: 8px 16px;
