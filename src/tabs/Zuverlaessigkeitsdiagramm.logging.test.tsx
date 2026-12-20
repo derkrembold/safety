@@ -140,7 +140,9 @@ describe('Zuverlässigkeitsdiagramm-Editor: fachliche Protokollierung (#54)', ()
     // die zuletzt im Modell gespeicherte Position aber nicht.
     rect.left = -250
     fireEvent.pointerUp(window, { clientX: 50, clientY: 10 })
-    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '72px', top: '32px' })
+    // #56: Modellposition bleibt 72/32 (das protokollierte Detail unten), die Darstellung
+    // trägt zusätzlich die 24px Polsterung rund um den Inhalt mit.
+    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '96px', top: '56px' })
     expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 72, y: 32 } } })
   })
 
@@ -152,7 +154,7 @@ describe('Zuverlässigkeitsdiagramm-Editor: fachliche Protokollierung (#54)', ()
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Block 1' }), { button: 0, clientX: 10, clientY: 10 })
     fireEvent.pointerMove(window, { clientX: 40, clientY: 10 }) // (32,32) -> (62,32).
     fireEvent.pointerCancel(window)
-    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '62px', top: '32px' })
+    expect(screen.getByRole('button', { name: 'Block 1' }).parentElement).toHaveStyle({ left: '86px', top: '56px' })
     expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 62, y: 32 } } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Block' }))

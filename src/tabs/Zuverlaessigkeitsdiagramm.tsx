@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { addEdge, addNode, emptyDiagram, removeEdge, removeNode, setNodePosition, type DiagramDocument, type Point } from '../core/diagram'
 import { newComponentId, newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project, type ProjectParameters } from '../core/project'
 import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
 import { appLogger } from '../debug/appLogger'
+import { CANVAS_PADDING, canvasOrigin, canvasPoint, canvasSize, type CanvasItem } from '../fehlerbaum/geometry'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
 import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
@@ -44,8 +45,20 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const [pending, setPending] = useState<Pending>()
   const [message, setMessage] = useState('')
   const [selection, select] = useState<string>()
+  /** Rollender Außenrahmen (`overflow: auto`), getrennt von der eigentlichen, gewachsenen
+   * Zeichenfläche -- derselbe Aufbau wie `.ft-canvas`/`.ft-surface` im Fehlerbaum (#56). */
+  const scrollRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const cancelTracking = useRef<(() => void) | null>(null)
+  const [viewport, setViewport] = useState({ w: 0, h: 0 })
+  /**
+   * Scrollbalken-Platzbedarf dieses Systems, nur je beobachtet, nie wieder verkleinert --
+   * exakt dieselbe Begründung wie `scrollbarSize` in FehlerbaumEditor.tsx (#48/#49):
+   * `viewport` bleibt dadurch unabhängig vom eigenen Scrollbalken, was die Rückkopplungs-
+   * schleife verhindert, während trotzdem bei Bedarf auf der jeweils anderen Achse Platz
+   * für ihn reserviert werden kann.
+   */
+  const [scrollbarSize, setScrollbarSize] = useState({ w: 0, h: 0 })
   // Ohne das würden die fenster-weiten Listener aus track() den Reiterwechsel/Unmount
   // überleben; der nächste pointermove riefe dann toCanvas() auf, obwohl canvasRef.current
   // schon null ist (Codex-Review PR #63, im echten Chromium reproduziert).
@@ -62,6 +75,14 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const selectedComponent = selectedNode?.componentRef
     ? getComponent(project.components, selectedNode.componentRef)
     : undefined
+  const items: CanvasItem[] = nodes.map((node) => ({ box: { w: width, h: height }, position: position(node.id) }))
+  /** Kleinste x/y über alle Blöcke -- Inhalt oberhalb/links von (0,0) verschiebt die
+   * Zeichnung um denselben Betrag, um den die Fläche wächst (#56, dieselbe, im
+   * Fehlerbaum bereits gehärtete Lösung aus `geometry.ts`). */
+  const origin = canvasOrigin(items)
+  const originRef = useRef(origin)
+  const dx = CANVAS_PADDING - origin.x
+  const dy = CANVAS_PADDING - origin.y
   function save(next: DiagramDocument, base = project) {
     onChange(setDiagram(base, tab, { ...next, provenance: { origin: 'authored', stale: false } }))
   }
@@ -128,9 +149,17 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     setMessage('')
     logRbd('rbd-connected', [from, to], { from, to })
   }
+  /**
+   * Zeiger- in Modellkoordinaten, genau wie `toCanvas` in `FehlerbaumEditor.tsx`: über die
+   * tatsächlich gewachsene (und ggf. gescrollte) Fläche selbst gemessen, nicht über den
+   * rollenden Außenrahmen, dessen Scrollversatz bereits in `getBoundingClientRect()`
+   * steckt. `originRef`, nicht `origin`: ein laufender Zug registriert seine Callbacks
+   * einmalig bei Zugbeginn und liefe sonst mit einem seit dem veralteten Ursprung weiter,
+   * sobald der Zug selbst den Ursprung verschiebt (wie Codex-Review PR #35 im Fehlerbaum).
+   */
   function toCanvas(clientX: number, clientY: number): Point {
     const rect = canvasRef.current!.getBoundingClientRect()
-    return { x: clientX - rect.left, y: clientY - rect.top }
+    return canvasPoint({ x: clientX, y: clientY }, { x: rect.left, y: rect.top }, originRef.current)
   }
   /**
    * Verschieben eines bestehenden Blocks per durchgehendem Ziehen, genau wie im
@@ -145,9 +174,12 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     select(nodeId)
     const startPosition = position(nodeId)
     const start = toCanvas(event.clientX, event.clientY)
+    // Keine untere Grenze mehr (#56): Ziehen über den linken/oberen Rand hinaus lässt die
+    // Fläche in diese Richtung mitwachsen, genau wie das bereits unbegrenzte Wachstum nach
+    // rechts/unten -- dieselbe Entscheidung wie `startMove` im Fehlerbaum.
     const positionAt = (clientX: number, clientY: number) => {
       const point = toCanvas(clientX, clientY)
-      return { x: Math.max(0, startPosition.x + point.x - start.x), y: Math.max(0, startPosition.y + point.y - start.y) }
+      return { x: startPosition.x + point.x - start.x, y: startPosition.y + point.y - start.y }
     }
     // Die zuletzt tatsächlich gespeicherte Position merken und genau die protokollieren
     // (Codex-Review PR #80) -- nicht beim Loslassen anhand der dortigen Zeigerposition neu
@@ -217,11 +249,8 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     if (event.dataTransfer.getData(blockType) !== blockKind) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    create({
-      x: Math.max(12, event.clientX - rect.left - width / 2),
-      y: Math.max(8, event.clientY - rect.top - height / 2),
-    })
+    const point = toCanvas(event.clientX, event.clientY)
+    create({ x: point.x - width / 2, y: point.y - height / 2 })
   }
   function erase() {
     if (!selection) return
@@ -271,23 +300,65 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+  /**
+   * Viewport der Zeichenfläche messen -- exakt dieselbe Begründung wie `measure()` in
+   * `FehlerbaumEditor.tsx` (#48): `getBoundingClientRect()` statt `clientWidth`/
+   * `clientHeight`, weil Letztere mit dem eigenen Scrollbalken schrumpfen und sonst eine
+   * endlose Rückkopplungsschleife entstünde (Fläche schrumpft → Scrollbalken verschwindet →
+   * Viewport wächst → Fläche wächst → Scrollbalken kommt wieder). -2 für den 1px-Rahmen auf
+   * jeder Seite von `.rbd-scroll`.
+   */
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current
+    if (!scroll) return
+    const measure = () => {
+      const rect = scroll.getBoundingClientRect()
+      const next = { w: Math.floor(rect.width) - 2, h: Math.floor(rect.height) - 2 }
+      setViewport((previous) => previous.w === next.w && previous.h === next.h ? previous : next)
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(scroll, { box: 'border-box' })
+    window.addEventListener('resize', measure)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [])
+  // Inhalt, das oberhalb/links wächst, verschiebt die Zeichnung um denselben Betrag, um
+  // den die Fläche wächst -- ohne Ausgleich würde der sichtbare Ausschnitt sonst springen.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current
+    if (scroll) {
+      scroll.scrollLeft += originRef.current.x - origin.x
+      scroll.scrollTop += originRef.current.y - origin.y
+    }
+    originRef.current = { x: origin.x, y: origin.y }
+  }, [origin.x, origin.y])
+  const surfaceSize = canvasSize(items, viewport, undefined, undefined, origin, scrollbarSize)
+  // Nach dem Anwenden der (ggf. neuen) Surface-Größe prüfen, ob `.rbd-scroll` dadurch
+  // tatsächlich einen eigenen Scrollbalken zeigt, und dessen Breite lernen -- siehe
+  // Kommentar an `scrollbarSize` oben. `viewport` selbst bleibt dabei unberührt.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current
+    if (!scroll) return
+    const w = Math.max(scrollbarSize.w, viewport.w - scroll.clientWidth)
+    const h = Math.max(scrollbarSize.h, viewport.h - scroll.clientHeight)
+    if (w !== scrollbarSize.w || h !== scrollbarSize.h) setScrollbarSize({ w, h })
+  }, [surfaceSize.w, surfaceSize.h, viewport.w, viewport.h, scrollbarSize])
   return (
     <section className="rbd">
       <h2>Zuverlässigkeitsdiagramm</h2>
       <div className="rbd-workspace">
         <div className="rbd-canvas-column">
-          <div className="rbd-scroll">
+          <div ref={scrollRef} className="rbd-scroll">
             <div ref={canvasRef} className="rbd-canvas" aria-label="Diagrammfläche"
-              style={{ minWidth: Math.max(320, ...nodes.map(n => position(n.id).x + width + 32)),
-                minHeight: Math.max(420, ...nodes.map(n => position(n.id).y + height + 32)) }}
+              style={{ width: surfaceSize.w, height: surfaceSize.h }}
               onDragOver={event => event.preventDefault()} onDrop={drop}>
               <svg className="rbd-lines" aria-label="Transitionen">
                 {diagram.edges.map(edge => {
                   if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return null
                   const a = position(edge.from), b = position(edge.to)
-                  const x = a.x + width, y = a.y + height / 2, endY = b.y + height / 2
-                  const bend = Math.max(28, Math.abs(b.x - x) / 2)
-                  const path = `M ${x} ${y} C ${x + bend} ${y}, ${b.x - bend} ${endY}, ${b.x} ${endY}`
+                  const x = a.x + dx + width, y = a.y + dy + height / 2, bx = b.x + dx, endY = b.y + dy + height / 2
+                  const bend = Math.max(28, Math.abs(bx - x) / 2)
+                  const path = `M ${x} ${y} C ${x + bend} ${y}, ${bx - bend} ${endY}, ${bx} ${endY}`
                   return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
                     aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
@@ -297,10 +368,11 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
                 {pending && (() => {
                   const a = position(pending.nodeId)
                   const anchor = pending.stub === 'out'
-                    ? { x: a.x + width, y: a.y + height / 2 }
-                    : { x: a.x, y: a.y + height / 2 }
-                  const from = pending.stub === 'out' ? anchor : pending.pointer
-                  const to = pending.stub === 'out' ? pending.pointer : anchor
+                    ? { x: a.x + dx + width, y: a.y + dy + height / 2 }
+                    : { x: a.x + dx, y: a.y + dy + height / 2 }
+                  const pointer = { x: pending.pointer.x + dx, y: pending.pointer.y + dy }
+                  const from = pending.stub === 'out' ? anchor : pointer
+                  const to = pending.stub === 'out' ? pointer : anchor
                   const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
                   const path = `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
                   return <path className="rbd-line pending" d={path} />
@@ -309,7 +381,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
               {nodes.map(node => {
                 const { x, y } = position(node.id)
                 const candidate = pending !== undefined && pending.nodeId !== node.id
-                return <div key={node.id} className="rbd-node" style={{ left: x, top: y, width, height }}>
+                return <div key={node.id} className="rbd-node" style={{ left: x + dx, top: y + dy, width, height }}>
                   <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
                     aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
                     onPointerDown={event => startConnect(event, node.id, 'in')} />
@@ -330,7 +402,14 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
         <aside aria-label="Blockpalette">
           <h3>Blöcke</h3>
           <button draggable onDragStart={e => e.dataTransfer.setData(blockType, blockKind)}
-            onClick={() => create({ x: 32 + nodes.length % 3 * 190, y: 32 + Math.floor(nodes.length / 3) * 90 })}>
+            onClick={() => {
+              // Neue Blöcke erscheinen im aktuell sichtbaren Ausschnitt, nicht am
+              // Modellursprung -- derselbe Bezug wie `addElement` im Fehlerbaum, sobald
+              // die Fläche gescrollt oder nach links/oben gewachsen ist (#56).
+              const scroll = scrollRef.current
+              const base = scroll ? { x: scroll.scrollLeft + origin.x, y: scroll.scrollTop + origin.y } : { x: 0, y: 0 }
+              create({ x: base.x + 32 + nodes.length % 3 * 190, y: base.y + 32 + Math.floor(nodes.length / 3) * 90 })
+            }}>
             {blockName}
           </button>
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen. Mit Entf löschen.</p>

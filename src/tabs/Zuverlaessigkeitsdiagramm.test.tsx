@@ -104,6 +104,9 @@ it('accepts a palette drag on the canvas to create a block (#64 untouched by #68
   const drop = new MouseEvent('drop', { bubbles: true, clientX: 250, clientY: 130 })
   Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
   fireEvent(screen.getByLabelText('Diagrammfläche'), drop)
+  // #56: unverändert -- die Zeigerposition läuft beim Erzeugen einmal durch `toCanvas()`
+  // (zieht die Polsterung ab) und beim Rendern wieder zurück (addiert sie dazu); bei
+  // Ursprung 0 hebt sich das exakt auf.
   expect(button('Block 1').parentElement).toHaveStyle({ left: '178px', top: '104px' })
 })
 
@@ -117,7 +120,8 @@ it('preserves the grab offset while moving an existing block, not jumping to the
   fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 82, clientY: 52 })
   fireEvent.pointerMove(window, { clientX: 182, clientY: 152 })
   fireEvent.pointerUp(window, { clientX: 182, clientY: 152 })
-  expect(button('Block 1').parentElement).toHaveStyle({ left: '132px', top: '132px' })
+  // #56: Modellposition bleibt 132/132, aber die Darstellung trägt die 24px Polsterung mit.
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '156px', top: '156px' })
 })
 
 it('follows the pointer continuously while moving, not only on release (#68)', () => {
@@ -127,9 +131,9 @@ it('follows the pointer continuously while moving, not only on release (#68)', (
   fireEvent.click(button('Block'))
   fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
   fireEvent.pointerMove(window, { clientX: 82, clientY: 42 })
-  expect(button('Block 1').parentElement).toHaveStyle({ left: '82px', top: '42px' })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '106px', top: '66px' })
   fireEvent.pointerMove(window, { clientX: 132, clientY: 52 })
-  expect(button('Block 1').parentElement).toHaveStyle({ left: '132px', top: '52px' })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '156px', top: '76px' })
   fireEvent.pointerUp(window, { clientX: 132, clientY: 52 })
 })
 
@@ -159,8 +163,8 @@ it('keeps the dragged position after switching tabs and does not move the other 
   fireEvent.pointerUp(window, { clientX: 232, clientY: 232 })
   fireEvent.click(button('Fehlerbaumanalyse'))
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
-  expect(button('Block 1').parentElement).toHaveStyle({ left: '232px', top: '232px' })
-  expect(button('Block 2').parentElement).toHaveStyle({ left: '222px', top: '32px' })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '256px', top: '256px' })
+  expect(button('Block 2').parentElement).toHaveStyle({ left: '246px', top: '56px' })
 })
 
 it('still selects a block on a simple click without moving it (#68)', () => {
@@ -171,7 +175,7 @@ it('still selects a block on a simple click without moving it (#68)', () => {
   fireEvent.pointerDown(button('Block 1'), { button: 0, clientX: 32, clientY: 32 })
   fireEvent.pointerUp(window, { clientX: 32, clientY: 32 })
   expect(button('Block 1')).toHaveAttribute('aria-pressed', 'true')
-  expect(button('Block 1').parentElement).toHaveStyle({ left: '32px', top: '32px' })
+  expect(button('Block 1').parentElement).toHaveStyle({ left: '56px', top: '56px' })
 })
 
 it('cancels an in-progress block move on tab switch without crashing (Codex-Regression PR #63 pattern)', () => {
