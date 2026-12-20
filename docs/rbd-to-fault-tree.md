@@ -153,3 +153,13 @@ Reiter gewechselt hat.
 
 `npm run build` (inklusive `tsc -b`) und Oxlint erfolgreich. Kein manueller Browsertest,
 weil in dieser Session kein Browser-Werkzeug verfügbar ist.
+
+## Nachtrag: nie angelegtes Zuverlässigkeitsdiagramm (Fix nach #58)
+
+Bei der Arbeit an #85 gefunden: In einem neuen Projekt gibt es das Zuverlässigkeitsdiagramm
+noch gar nicht (`undefined`). `contentSignature(undefined)` lieferte eine andere Signatur als
+ein leeres Diagramm. Wer einen Fehlerbaum baute, das Zuverlässigkeitsdiagramm nur ansah und
+zurückwechselte, löste deshalb eine Ableitung aus: Die App wollte den Fehlerbaum durch einen
+leeren ersetzen und fragte nach. Mit OK war der Fehlerbaum weg, mit Abbrechen blieb man im
+Reiter. Jetzt haben ein fehlendes und ein leeres Diagramm dieselbe Signatur. Ein
+Oberflächentest deckt den Ablauf ab und schlägt gegen den vorherigen Stand fehl.
