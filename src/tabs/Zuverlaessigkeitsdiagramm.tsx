@@ -28,6 +28,30 @@ const height = 52
 const blockType = 'application/x-safety-block'
 
 type StubKind = 'in' | 'out'
+type Curve = [Point, Point, Point, Point]
+
+/** Kontrollpunkte einer Verbindungskurve, von einem Ausgang (rechts) zu einem Eingang (links). */
+function curve(from: Point, to: Point): Curve {
+  const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
+  return [from, { x: from.x + bend, y: from.y }, { x: to.x - bend, y: to.y }, to]
+}
+
+function pathOf([p0, p1, p2, p3]: Curve, dx: number, dy: number): string {
+  const at = (p: Point) => `${p.x + dx} ${p.y + dy}`
+  return `M ${at(p0)} C ${at(p1)}, ${at(p2)}, ${at(p3)}`
+}
+
+/**
+ * Eine Bézierkurve liegt immer innerhalb der konvexen Hülle ihrer Kontrollpunkte -- deren
+ * Rechteck deckt die Kurve also sicher ab. Rückwärts laufende Verbindungen (Ziel links
+ * der Quelle) schwingen sonst über beide Blöcke hinaus und würden abgeschnitten
+ * (Codex-Review PR #81).
+ */
+function curveBounds(points: Curve): CanvasItem {
+  const xs = points.map(p => p.x), ys = points.map(p => p.y)
+  const x = Math.min(...xs), y = Math.min(...ys)
+  return { box: { w: Math.max(...xs) - x, h: Math.max(...ys) - y }, position: { x, y } }
+}
 
 interface Pending {
   nodeId: NodeId
@@ -75,7 +99,15 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const selectedComponent = selectedNode?.componentRef
     ? getComponent(project.components, selectedNode.componentRef)
     : undefined
-  const items: CanvasItem[] = nodes.map((node) => ({ box: { w: width, h: height }, position: position(node.id) }))
+  const edgeCurves = diagram.edges.flatMap(edge => {
+    if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return []
+    const a = position(edge.from), b = position(edge.to)
+    return [{ edge, points: curve({ x: a.x + width, y: a.y + height / 2 }, { x: b.x, y: b.y + height / 2 }) }]
+  })
+  const items: CanvasItem[] = [
+    ...nodes.map((node) => ({ box: { w: width, h: height }, position: position(node.id) })),
+    ...edgeCurves.map(({ points }) => curveBounds(points)),
+  ]
   /** Kleinste x/y über alle Blöcke -- Inhalt oberhalb/links von (0,0) verschiebt die
    * Zeichnung um denselben Betrag, um den die Fläche wächst (#56, dieselbe, im
    * Fehlerbaum bereits gehärtete Lösung aus `geometry.ts`). */
@@ -353,12 +385,8 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
               style={{ width: surfaceSize.w, height: surfaceSize.h }}
               onDragOver={event => event.preventDefault()} onDrop={drop}>
               <svg className="rbd-lines" aria-label="Transitionen">
-                {diagram.edges.map(edge => {
-                  if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return null
-                  const a = position(edge.from), b = position(edge.to)
-                  const x = a.x + dx + width, y = a.y + dy + height / 2, bx = b.x + dx, endY = b.y + dy + height / 2
-                  const bend = Math.max(28, Math.abs(bx - x) / 2)
-                  const path = `M ${x} ${y} C ${x + bend} ${y}, ${bx - bend} ${endY}, ${bx} ${endY}`
+                {edgeCurves.map(({ edge, points }) => {
+                  const path = pathOf(points, dx, dy)
                   return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
                     aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
@@ -368,14 +396,11 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
                 {pending && (() => {
                   const a = position(pending.nodeId)
                   const anchor = pending.stub === 'out'
-                    ? { x: a.x + dx + width, y: a.y + dy + height / 2 }
-                    : { x: a.x + dx, y: a.y + dy + height / 2 }
-                  const pointer = { x: pending.pointer.x + dx, y: pending.pointer.y + dy }
-                  const from = pending.stub === 'out' ? anchor : pointer
-                  const to = pending.stub === 'out' ? pointer : anchor
-                  const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
-                  const path = `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}`
-                  return <path className="rbd-line pending" d={path} />
+                    ? { x: a.x + width, y: a.y + height / 2 }
+                    : { x: a.x, y: a.y + height / 2 }
+                  const from = pending.stub === 'out' ? anchor : pending.pointer
+                  const to = pending.stub === 'out' ? pending.pointer : anchor
+                  return <path className="rbd-line pending" d={pathOf(curve(from, to), dx, dy)} />
                 })()}
               </svg>
               {nodes.map(node => {

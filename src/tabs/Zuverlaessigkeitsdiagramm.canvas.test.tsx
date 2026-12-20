@@ -115,6 +115,30 @@ describe('Wachsende Zeichenfläche (#56)', () => {
     expect(canvas.style.height).toBe('900px')
   })
 
+  it('nimmt rückwärts laufende Verbindungskurven vollständig in die Fläche auf (Codex-Review PR #81)', () => {
+    mockCanvasSize(200, 200)
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
+    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 2 @ (222,32)
+    // Block 2 -> Block 1: vom rechten Ausgang (x=366) zum linken Eingang (x=32).
+    const original = document.elementFromPoint
+    document.elementFromPoint = () => screen.getByRole('button', { name: 'Eingang Block 1' })
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Ausgang Block 2' }), { button: 0, clientX: 10, clientY: 10 })
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20 })
+    document.elementFromPoint = original
+    const d = document.querySelector('.rbd-line:not(.pending)')!.getAttribute('d')!
+    const numbers = d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+    const xs = numbers.filter((_, i) => i % 2 === 0), ys = numbers.filter((_, i) => i % 2 === 1)
+    const canvas = screen.getByLabelText('Diagrammfläche')
+    const w = parseFloat(canvas.style.width), h = parseFloat(canvas.style.height)
+    // bend = 167 -> Kontrollpunkte von x=-135 bis x=533; Ursprung -135, Breite 533+135+48.
+    expect(w).toBe(716)
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...xs)).toBeLessThanOrEqual(w)
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(h)
+  })
+
   it('springt beim Weiterziehen nach einer Ursprungsverschiebung nicht zurück (wie Codex-Regression PR #35 im Fehlerbaum)', () => {
     mockCanvasSize(200, 200)
     open()

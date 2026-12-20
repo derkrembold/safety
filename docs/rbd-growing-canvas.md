@@ -66,6 +66,23 @@ dagegen einmal durch `toCanvas()` (zieht die Polsterung ab) und beim Rendern wie
 zurück (addiert sie dazu) -- bei Ursprung (0,0) hebt sich das exakt auf, weshalb der
 entsprechende Test unverändert blieb (siehe Kommentar dort).
 
+## Codex-Fund: abgeschnittene Verbindungskurven (PR #81)
+
+**[P2]** Die erste Fassung zählte nur die Blöcke für Ursprung und Ausdehnung der Fläche,
+nicht die Verbindungskurven. Eine rückwärts laufende Verbindung (Ziel links der Quelle)
+schwingt aber über beide Blöcke hinaus: Ihre Kontrollpunkte liegen `bend` rechts vom
+Ausgang und `bend` links vom Eingang. Codex hat das in Chromium mit Blöcken bei x=1000 und
+x=−1000 nachgestellt. Die Kurve reichte dort auf beiden Seiten rund 150 px über die Fläche
+hinaus und war auch durch Scrollen nicht erreichbar, weil das SVG `overflow: hidden` hat.
+
+Fix: Eine gemeinsame Funktion `curve()` berechnet die Kontrollpunkte jeder Verbindung.
+Sie wird fürs Zeichnen und für die Flächenberechnung verwendet. Das Rechteck um die vier
+Kontrollpunkte geht als zusätzliches Element in `canvasOrigin`/`canvasSize` ein. Eine
+Bézierkurve liegt immer innerhalb der konvexen Hülle ihrer Kontrollpunkte, das Rechteck
+deckt sie also sicher ab. Anders als die `getBBox()`-Messung im Fehlerbaum braucht das
+kein Browser-Layout und lässt sich deshalb auch in jsdom prüfen. Die Vorschaulinie beim
+Verbinden zählt nicht mit, weil sie nur vorübergehend sichtbar ist.
+
 ## Verifikation am 20. Dezember 2026
 
 329 Tests in 32 Dateien bestanden, davon 6 neu in
@@ -81,5 +98,10 @@ vorherigen Stand korrekt fehl (der sechste, Stabilität bei schwankendem `client
 ist gegen den alten Code trivial erfüllt, da dieser den Viewport nie gemessen hat -- kein
 Regressionsschutz für #56 selbst, aber ein sinnvoller allgemeiner Schutz für die neue
 Messlogik). `npm run build` (inklusive `tsc -b`) und Oxlint erfolgreich.
+
+Nach dem Codex-Fix: 330 Tests. Neu ist ein Regressionstest für eine rückwärts laufende
+Verbindung (Block 2 → Block 1). Er prüft, dass alle Pfadkoordinaten innerhalb der Fläche
+liegen und die Fläche genau 716 px breit ist. Gegen den Stand vor dem Fix schlägt er
+korrekt fehl, weil die Fläche dort nur 414 px breit ist.
 
 Kein manueller Browsertest -- kein Browser-Tooling in dieser Session verfügbar.
