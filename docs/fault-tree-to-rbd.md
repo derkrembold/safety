@@ -92,3 +92,24 @@ einem leeren Test wird.
 
 `npm run build` (inklusive `tsc -b`) und Oxlint erfolgreich. Kein manueller Browsertest,
 weil in dieser Session kein Browser-Werkzeug verfügbar ist.
+
+## Nachtrag: Befunde aus dem Codex-Review
+
+1. **Ältere Elementtypen.** Projekte mit `oder`, `und`, `standardeingang` oder `sonde`
+   schreibt der Editor beim ersten Eingriff als `or`, `and`, `basicEvent` und `probe` zurück.
+   Der Inhaltsvergleich beim Verlassen bildet die Typen jetzt vorher auf die aktuellen
+   Namen ab (Komponentenbezug nur bei Standardeingängen). Reines Verschieben eines
+   importierten älteren Fehlerbaums lässt das Zuverlässigkeitsdiagramm also in Ruhe.
+2. **Verbindungsgrenze.** Eine Serie aus zwei Parallelgruppen braucht ohne
+   Verzweigungspunkte n² Verbindungen. `deriveRbd()` prüft deshalb vor dem Anlegen jeder
+   Kreuzverbindung, ob insgesamt mehr als `MAX_RBD_EDGES` (5000) Verbindungen entstünden,
+   und bricht dann über den bestehenden Fehlerpfad ab: Meldung, Protokoll, beide Diagramme
+   unverändert. Die Spaltenberechnung nutzt jetzt Nachfolgerlisten statt für jedes Element
+   alle Verbindungen zu durchsuchen.
+
+Neue Tests (3): Typumstellung zählt nicht als Änderung (Einheit und Oberfläche: Import mit
+älteren Typen, Sensor verschieben, Zuverlässigkeitsdiagramm samt Anordnung bleibt, keine
+Rückfrage); `ODER(UND(a0…a399), UND(b0…b399))` bricht schnell mit Meldung ab; 20×20 liegt
+innerhalb der Grenze und wird mit 440 Verbindungen in vier Spalten abgeleitet. Gegen den
+vorherigen Stand schlagen die drei Regressionstests fehl (der 20×20-Test lief auch vorher). 426 Tests bestanden, Build und
+Oxlint erfolgreich.

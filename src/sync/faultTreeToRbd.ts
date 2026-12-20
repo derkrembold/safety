@@ -109,6 +109,9 @@ function faultTreeExpression(diagram: DiagramDocument): { expression: LogicExpr;
   return { expression: done.get(top.id)!, order }
 }
 
+/** Upper bound for the connections of a derived block diagram (see `deriveRbd`). */
+export const MAX_RBD_EDGES = 5000
+
 const COLUMN = 190
 const ROW = 90
 const MARGIN = 40
@@ -119,12 +122,15 @@ const MARGIN = 40
  *
  * Series parts are joined by connecting every exit of one part to every entry of the
  * next. Without junction points this is exactly a series composition: reaching any exit
- * of the first part lets the signal continue through any entry of the second.
+ * of the first part lets the signal continue through any entry of the second. The number
+ * of connections can therefore grow quadratically with the number of blocks (two large
+ * parallel groups in series), so it is bounded by `maxEdges` before any is created.
  */
 export function deriveRbd(
   fehlerbaum: DiagramDocument,
   previous?: DiagramDocument,
   maxElements?: number,
+  maxEdges = MAX_RBD_EDGES,
 ): DiagramDocument {
   const base: DiagramDocument = {
     ...emptyDiagram('derived'),
@@ -140,6 +146,9 @@ export function deriveRbd(
   const created: NodeId[] = []
   const add = (node: DiagramNode) => { nodes[node.id] = node; created.push(node.id) }
   const connect = (from: readonly NodeId[], to: readonly NodeId[]) => {
+    if (edges.length + from.length * to.length > maxEdges) {
+      throw new RbdLimitError(`Das Zuverlässigkeitsdiagramm hätte mehr als ${maxEdges} Verbindungen.`)
+    }
     for (const a of from) for (const b of to) edges.push({ id: newEdgeId(), from: a, to: b, fromPort: 'right', toPort: 'left' })
   }
   const build = (item: GateTree): { entries: NodeId[]; exits: NodeId[] } => {
@@ -162,11 +171,11 @@ export function deriveRbd(
   connect(body.exits, [end])
 
   // Column = longest path from Anfang, row = order of creation within the column.
+  const successors = new Map<NodeId, NodeId[]>(created.map(id => [id, []]))
+  for (const edge of edges) successors.get(edge.from)!.push(edge.to)
   const column = new Map<NodeId, number>([[start, 0]])
-  for (const id of topological(created, edges)) {
-    for (const edge of edges) {
-      if (edge.from === id) column.set(edge.to, Math.max(column.get(edge.to) ?? 0, column.get(id)! + 1))
-    }
+  for (const id of topological(created, successors)) {
+    for (const next of successors.get(id)!) column.set(next, Math.max(column.get(next) ?? 0, column.get(id)! + 1))
   }
   const rows = new Map<number, number>()
   const layout: Record<string, Point> = Object.create(null)
@@ -179,21 +188,42 @@ export function deriveRbd(
   return { ...base, nodes, edges, layout }
 }
 
-function topological(ids: readonly NodeId[], edges: readonly Edge[]): NodeId[] {
+function topological(ids: readonly NodeId[], successors: ReadonlyMap<NodeId, readonly NodeId[]>): NodeId[] {
   const indegree = new Map(ids.map(id => [id, 0]))
-  for (const edge of edges) indegree.set(edge.to, indegree.get(edge.to)! + 1)
-  const queue = ids.filter(id => indegree.get(id) === 0)
-  const order: NodeId[] = []
-  while (queue.length) {
-    const id = queue.shift()!
-    order.push(id)
-    for (const edge of edges) {
-      if (edge.from !== id) continue
-      indegree.set(edge.to, indegree.get(edge.to)! - 1)
-      if (indegree.get(edge.to) === 0) queue.push(edge.to)
+  for (const id of ids) for (const next of successors.get(id)!) indegree.set(next, indegree.get(next)! + 1)
+  const order = ids.filter(id => indegree.get(id) === 0)
+  for (let i = 0; i < order.length; i++) {
+    for (const next of successors.get(order[i]!)!) {
+      indegree.set(next, indegree.get(next)! - 1)
+      if (indegree.get(next) === 0) order.push(next)
     }
   }
   return order
+}
+
+export class RbdLimitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'RbdLimitError'
+  }
+}
+
+/**
+ * Content signature of a fault tree with the older editor kinds (`oder`, `und`, …) mapped to
+ * their current names, and component references kept only on basic events. The editor
+ * writes these normalized forms back on its first change, which must not count as a
+ * change of content (Codex review of #93).
+ */
+function faultTreeSignature(diagram: DiagramDocument | undefined): string {
+  if (!diagram) return contentSignature(undefined)
+  const current: Record<Role, string> = { event: 'basicEvent', or: 'or', and: 'and', probe: 'probe' }
+  const nodes = Object.fromEntries(listNodes(diagram).map(node => {
+    const role = roleOf(node.kind)
+    if (!role) return [node.id, node]
+    const { componentRef, ...rest } = node
+    return [node.id, { ...rest, kind: current[role], ...(role === 'event' && componentRef !== undefined ? { componentRef } : {}) }]
+  }))
+  return contentSignature({ ...diagram, nodes })
 }
 
 /**
@@ -206,16 +236,16 @@ function topological(ids: readonly NodeId[], edges: readonly Edge[]): NodeId[] {
 export function leaveFaultTree(
   project: Project,
   entered: DiagramDocument | undefined,
-  options: { maxElements?: number } = {},
+  options: { maxElements?: number; maxEdges?: number } = {},
 ): LeaveTab {
   const fehlerbaum = project.diagrams.fehlerbaum ?? emptyDiagram()
-  if (contentSignature(fehlerbaum) === contentSignature(entered)) return { kind: 'unchanged' }
+  if (faultTreeSignature(fehlerbaum) === faultTreeSignature(entered)) return { kind: 'unchanged' }
   const message = faultTreeBlockingMessage(fehlerbaum, project.components)
   if (message) return { kind: 'blocked', message }
   const previous = project.diagrams.zuverlaessigkeitsdiagramm
   let rbd: DiagramDocument
   try {
-    rbd = deriveRbd(fehlerbaum, previous, options.maxElements)
+    rbd = deriveRbd(fehlerbaum, previous, options.maxElements, options.maxEdges)
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return {

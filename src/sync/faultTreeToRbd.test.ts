@@ -4,7 +4,7 @@ import { RBD_END, RBD_START } from '../core/bdd'
 import { emptyDiagram, type DiagramDocument, type DiagramNode, type Edge } from '../core/diagram'
 import { asComponentId, asEdgeId, asNodeId } from '../core/ids'
 import { calculateResults } from '../fehlerbaum/results'
-import { deriveRbd, faultTreeBlockingMessage, leaveFaultTree } from './faultTreeToRbd'
+import { deriveRbd, faultTreeBlockingMessage, leaveFaultTree, MAX_RBD_EDGES } from './faultTreeToRbd'
 import { deriveFaultTree, faultTreeMatches } from './rbdToFaultTree'
 
 /** Fehlerbaum aus einer Verschachtelung: `['or', 'a', ['and', 'b', 'c']]`; Namen sind Eingänge mit gleichnamiger Komponente. */
@@ -220,5 +220,36 @@ describe('Verlassen des Fehlerbaum-Reiters (#85)', () => {
     expect(result.kind).toBe('failed')
     expect(result.kind === 'failed' && result.message).toContain('Zuverlässigkeitsdiagramm konnte nicht abgeleitet werden')
     expect(project.diagrams.zuverlaessigkeitsdiagramm).toBeUndefined()
+  })
+
+  it('wertet die Umstellung älterer Elementtypen auf die aktuellen Namen nicht als Änderung', () => {
+    const current = ft(['or', 'a', ['and', 'b', ['probe', 'c']]])
+    const legacyName: Record<string, string> = { basicEvent: 'standardeingang', or: 'oder', and: 'und', probe: 'sonde' }
+    const entered: DiagramDocument = {
+      ...current.diagrams.fehlerbaum!,
+      nodes: Object.fromEntries(Object.values(current.diagrams.fehlerbaum!.nodes)
+        .map(node => [node.id, { ...node, kind: legacyName[node.kind]! }])),
+    }
+    expect(leaveFaultTree(current, entered).kind).toBe('unchanged')
+  })
+
+  it('bricht bei zu vielen Verbindungen ab, bevor sie angelegt werden, und lässt beide Diagramme unverändert', () => {
+    // ODER(UND(A1…An), UND(B1…Bn)): n² Verbindungen zwischen den beiden Parallelgruppen.
+    const n = 400
+    const group = (prefix: string): Spec => ['and', ...Array.from({ length: n }, (_, i) => `${prefix}${i}`)] as unknown as GateSpec
+    const project = ft(['or', group('a'), group('b')])
+    const started = performance.now()
+    const result = leaveFaultTree(project, emptyDiagram())
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(result.kind).toBe('failed')
+    expect(result.kind === 'failed' && result.message).toContain(`mehr als ${MAX_RBD_EDGES} Verbindungen`)
+    expect(project.diagrams.zuverlaessigkeitsdiagramm).toBeUndefined()
+  })
+
+  it('leitet eine Serie zweier Parallelgruppen innerhalb der Verbindungsgrenze ab', () => {
+    const group = (prefix: string): Spec => ['and', ...Array.from({ length: 20 }, (_, i) => `${prefix}${i}`)] as unknown as GateSpec
+    const rbd = deriveRbd(ft(['or', group('a'), group('b')]).diagrams.fehlerbaum!)
+    expect(rbd.edges).toHaveLength(20 + 20 * 20 + 20)
+    expect(new Set(Object.values(rbd.layout).map(point => point.x)).size).toBe(4)
   })
 })

@@ -159,4 +159,30 @@ describe('Rückfrage vor dem Überschreiben des Zuverlässigkeitsdiagramms (#85)
     expect(button('Anfang nach Sensor')).toBeInTheDocument()
     expect(query('Ventil')).not.toBeInTheDocument()
   })
+
+  it('lässt ein passendes Zuverlässigkeitsdiagramm in Ruhe, wenn ein Fehlerbaum mit älteren Elementtypen nur verschoben wird', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    const value = project()
+    const legacyName: Record<string, string> = { basicEvent: 'standardeingang', or: 'oder' }
+    const tree = value.diagrams.fehlerbaum!
+    value.diagrams.fehlerbaum = {
+      ...tree, nodes: Object.fromEntries(Object.values(tree.nodes).map(node => [node.id, { ...node, kind: legacyName[node.kind]! }])),
+    }
+    value.diagrams.zuverlaessigkeitsdiagramm = {
+      nodes: Object.fromEntries(['sensor', 'ventil', 'pumpe'].map(id => [id, { id: id as never, kind: 'BLOCK', componentRef: id as never }])),
+      edges: [{ id: 'e1' as never, from: 'sensor' as never, to: 'ventil' as never }, { id: 'e2' as never, from: 'ventil' as never, to: 'pumpe' as never }],
+      layout: { sensor: { x: 32, y: 300 }, ventil: { x: 232, y: 300 }, pumpe: { x: 432, y: 300 } },
+      provenance: { origin: 'authored', stale: false },
+    }
+    await importProject(value)
+    fireEvent.pointerDown(button('Element Sensor auswählen'), { button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerMove(window, { clientX: 25, clientY: 15 })
+    fireEvent.pointerUp(window, { clientX: 25, clientY: 15 })
+    fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+    expect(onFaultTreeTab()).toBe(false)
+    expect(query('Anfang')).not.toBeInTheDocument()
+    expect(button('Sensor nach Ventil')).toBeInTheDocument()
+    expect(button('Pumpe').parentElement!.getAttribute('style')).toContain('left: 456px; top: 324px')
+    expect(confirm).not.toHaveBeenCalled()
+  })
 })
