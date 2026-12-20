@@ -18,7 +18,8 @@
 /* #69: Grundzustand wie eine Fehlerbaum-Verbindung (.ft-connection), nicht die Akzentfarbe --
    die bleibt für Auswahl/Kandidaten reserviert, siehe die Regel direkt darunter. */
 .rbd-line { stroke: var(--text-h); stroke-width: 2; pointer-events: none; }
-.rbd-lines g[aria-pressed=true] .rbd-line, .rbd-lines g:focus .rbd-line { stroke: var(--accent-strong); }
+/* #82: wie .ft-connection.selected im Fehlerbaum. */
+.rbd-lines g[aria-pressed=true] .rbd-line, .rbd-lines g:focus .rbd-line { stroke: var(--accent); stroke-width: 3; }
 .rbd-line.pending { stroke-dasharray: 6 4; }
 .rbd-node { position: absolute; }
 .rbd button {
@@ -29,6 +30,10 @@
 /* #69: derselbe Grundrahmenton wie das Glyph-Element im Fehlerbaum (.glyph), nicht der
    dunklere Standardrahmen der übrigen Schaltflächen (Palette, Löschen). */
 .rbd .rbd-block { width: 100%; height: 100%; cursor: grab; padding: 4px 12px; overflow: hidden; border-color: var(--text-h); }
+/* #82: derselbe Auswahlrahmen wie .ft-element.selected .glyph im Fehlerbaum (3px, --accent).
+   1px Rand plus 2px box-shadow statt border-width: 3px, damit sich beim Auswählen weder
+   Beschriftung noch Anschlüsse verschieben. */
+.rbd .rbd-block[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .rbd .rbd-port {
   position: absolute; top: 50%; transform: translate(-50%, -50%); width: 16px; height: 16px;
   padding: 0; background: var(--bg-sunken); border: 2px solid var(--accent); border-radius: 50%; cursor: crosshair;
