@@ -1,0 +1,124 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import App from '../App'
+import { appLogger } from '../debug/appLogger'
+
+/** Anfang- und Ende-Element im Zuverlässigkeitsdiagramm, über die echte Oberfläche (#88). */
+
+const originalElementFromPoint = document.elementFromPoint
+afterEach(() => {
+  document.elementFromPoint = originalElementFromPoint
+  vi.restoreAllMocks()
+})
+
+const button = (name: string) => screen.getByRole('button', { name })
+const query = (name: string) => screen.queryByRole('button', { name })
+const palette = () => within(screen.getByRole('complementary', { name: 'Blockpalette' }))
+
+function open() {
+  render(<App />)
+  fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+}
+
+function connect(fromLabel: string, toLabel: string) {
+  document.elementFromPoint = () => button('Eingang ' + toLabel)
+  fireEvent.pointerDown(button('Ausgang ' + fromLabel), { button: 0, clientX: 10, clientY: 10 })
+  fireEvent.pointerUp(window, { clientX: 20, clientY: 20 })
+}
+
+describe('Anfang und Ende im Zuverlässigkeitsdiagramm (#88)', () => {
+  it('stehen in der Palette über bzw. unter dem Block', () => {
+    open()
+    const entries = palette().getAllByRole('button').map((entry) => entry.textContent)
+    expect(entries.slice(0, 3)).toEqual(['Anfang', 'Block', 'Ende'])
+  })
+
+  it('zeigen ihre Aufschrift, haben nur den passenden Anschluss und kein Komponenten-Panel', () => {
+    open()
+    fireEvent.click(button('Anfang einfügen'))
+    fireEvent.click(button('Ende einfügen'))
+    expect(button('Anfang')).toHaveTextContent('Anfang')
+    expect(button('Ausgang Anfang')).toBeInTheDocument()
+    expect(query('Eingang Anfang')).not.toBeInTheDocument()
+    expect(button('Eingang Ende')).toBeInTheDocument()
+    expect(query('Ausgang Ende')).not.toBeInTheDocument()
+    fireEvent.click(button('Anfang'))
+    expect(button('Anfang')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('heading', { name: 'Komponente' })).not.toBeInTheDocument()
+  })
+
+  it('gibt es höchstens einmal: der Palette-Eintrag ist ausgegraut, bis man sie wieder löscht', () => {
+    open()
+    fireEvent.click(button('Anfang einfügen'))
+    expect(button('Anfang einfügen')).toBeDisabled()
+    expect(button('Ende einfügen')).toBeEnabled()
+    fireEvent.click(button('Anfang einfügen'))
+    expect(screen.getAllByRole('button', { name: 'Anfang' })).toHaveLength(1)
+    fireEvent.click(button('Anfang'))
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(query('Anfang')).not.toBeInTheDocument()
+    expect(button('Anfang einfügen')).toBeEnabled()
+  })
+
+  it('lassen sich aus der Palette auf die Fläche ziehen', () => {
+    open()
+    const payload = new Map<string, string>()
+    const dataTransfer = {
+      setData: (key: string, value: string) => payload.set(key, value),
+      getData: (key: string) => payload.get(key) ?? '',
+    }
+    fireEvent.dragStart(button('Ende einfügen'), { dataTransfer })
+    const drop = new MouseEvent('drop', { bubbles: true, clientX: 250, clientY: 130 })
+    Object.defineProperty(drop, 'dataTransfer', { value: dataTransfer })
+    fireEvent(screen.getByLabelText('Diagrammfläche'), drop)
+    expect(button('Ende')).toBeInTheDocument()
+    expect(button('Ende einfügen')).toBeDisabled()
+  })
+
+  it('verbietet die direkte Verbindung von Anfang und Ende', () => {
+    open()
+    fireEvent.click(button('Anfang einfügen'))
+    fireEvent.click(button('Ende einfügen'))
+    connect('Anfang', 'Ende')
+    expect(screen.getByText(/Anfang und Ende können nicht direkt verbunden werden/)).toBeInTheDocument()
+    expect(query('Anfang nach Ende')).not.toBeInTheDocument()
+  })
+
+  it('machen eine reine Parallelschaltung möglich, die als UND im Fehlerbaum ankommt', () => {
+    open()
+    fireEvent.click(button('Block'))
+    fireEvent.click(button('Block'))
+    fireEvent.click(button('Anfang einfügen'))
+    fireEvent.click(button('Ende einfügen'))
+    for (const block of ['Block 1', 'Block 2']) {
+      connect('Anfang', block)
+      connect(block, 'Ende')
+    }
+    fireEvent.click(button('Fehlerbaumanalyse'))
+    expect(screen.queryByLabelText('Diagrammfläche')).not.toBeInTheDocument()
+    expect(button('Element UND 1 auswählen')).toBeInTheDocument()
+    expect(query('Element ODER 1 auswählen')).not.toBeInTheDocument()
+    expect(query('Element Anfang auswählen')).not.toBeInTheDocument()
+  })
+
+  it('verhindert den Wechsel mit unverbundenem Anfang und nennt den Grund', () => {
+    open()
+    fireEvent.click(button('Block'))
+    fireEvent.click(button('Anfang einfügen'))
+    fireEvent.click(button('Fehlerbaumanalyse'))
+    expect(screen.getByLabelText('Diagrammfläche')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Der Anfang ist noch mit keinem Block verbunden.')
+  })
+
+  it('protokolliert das Anlegen ohne Komponentenidentität', () => {
+    appLogger.setDebugEnabled(false)
+    open()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Debug-Modus' }))
+    const before = appLogger.getEntries().length
+    fireEvent.click(button('Anfang einfügen'))
+    expect(appLogger.getEntries().slice(before)).toEqual([
+      expect.objectContaining({ action: 'rbd-block-created', componentIds: [], details: expect.objectContaining({ kind: 'START' }) }),
+    ])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Debug-Modus' }))
+  })
+})

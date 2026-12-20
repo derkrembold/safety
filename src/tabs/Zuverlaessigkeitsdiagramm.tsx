@@ -5,6 +5,7 @@ import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project,
 import { getComponent } from '../core/registry'
 import { findCycle } from '../core/validation'
 import { appLogger } from '../debug/appLogger'
+import { isRbdTerminal, RBD_END, RBD_START } from '../core/bdd'
 import { CANVAS_PADDING, canvasOrigin, canvasPoint, canvasSize, type CanvasItem } from '../fehlerbaum/geometry'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
@@ -23,6 +24,9 @@ const tab = 'zuverlaessigkeitsdiagramm'
 // 1"), unabhängig vom Blocktyp -- nur die Palette bietet jetzt nur noch einen Typ an.
 const blockKind = 'BLOCK'
 const blockName = 'Block'
+/** Anfang/Ende (#88): wie ein Block dargestellt, aber ohne Komponente und Parameter. */
+const terminalName: Record<string, string> = { [RBD_START]: 'Anfang', [RBD_END]: 'Ende' }
+const paletteKinds = [RBD_START, blockKind, RBD_END]
 const width = 144
 const height = 52
 const blockType = 'application/x-safety-block'
@@ -93,8 +97,10 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const position = (id: NodeId) => diagram.layout[id] ?? { x: 32, y: 32 }
   const name = (id: NodeId) => {
     const node = diagram.nodes[id]
+    if (isRbdTerminal(node.kind)) return terminalName[node.kind]!
     return node.label ?? (node.componentRef && project.components[node.componentRef]?.name) ?? node.kind
   }
+  const present = (kind: string) => nodes.some(node => node.kind === kind)
   const selectedNode = selection ? diagram.nodes[selection as NodeId] : undefined
   const selectedComponent = selectedNode?.componentRef
     ? getComponent(project.components, selectedNode.componentRef)
@@ -150,7 +156,16 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   function saveComponent(component: ComponentDefinition) {
     onChange(saveComponentAcrossTabs(project, component))
   }
-  function create(point: Point) {
+  function create(point: Point, kind: string = blockKind) {
+    if (isRbdTerminal(kind)) {
+      // Höchstens ein Anfang und ein Ende; die Palette ist dann ausgegraut (#88).
+      if (present(kind)) return
+      const id = newNodeId()
+      save(addNode(diagram, { id, kind }, point))
+      select(id)
+      appLogger.logAction('rbd-block-created', { nodeIds: [id], componentIds: [], details: { kind, position: point } })
+      return
+    }
     const componentRef = newComponentId()
     const id = newNodeId()
     const names = new Set(Object.values(project.components).map(component => component.name))
@@ -168,6 +183,10 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     if (!diagram.nodes[from]) return
     if (diagram.edges.some(edge => edge.from === from && edge.to === to)) {
       setMessage('Diese Verbindung besteht bereits.')
+      return
+    }
+    if (diagram.nodes[from]?.kind === RBD_START && diagram.nodes[to]?.kind === RBD_END) {
+      setMessage('Anfang und Ende können nicht direkt verbunden werden, dazwischen gehört mindestens ein Block.')
       return
     }
     const edge = { id: newEdgeId(), from, to, fromPort: 'right', toPort: 'left' }
@@ -278,11 +297,23 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
       () => { cancelTracking.current = null; setPending(undefined) },
     )
   }
+  /** Platz für einen per Klick eingefügten Anfang (links von allem) bzw. ein Ende (rechts davon). */
+  function besideNodes(side: 'left' | 'right'): Point {
+    if (!nodes.length) {
+      const scroll = scrollRef.current
+      const base = scroll ? { x: scroll.scrollLeft + origin.x, y: scroll.scrollTop + origin.y } : { x: 0, y: 0 }
+      return { x: base.x + 32 + (side === 'left' ? 0 : 2 * 190), y: base.y + 32 }
+    }
+    const placed = nodes.map(node => position(node.id))
+    const outer = placed.reduce((best, point) => (side === 'left' ? point.x < best.x : point.x > best.x) ? point : best)
+    return { x: outer.x + (side === 'left' ? -190 : 190), y: outer.y }
+  }
   function drop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
-    if (event.dataTransfer.getData(blockType) !== blockKind) return
+    const kind = event.dataTransfer.getData(blockType)
+    if (!paletteKinds.includes(kind)) return
     const point = toCanvas(event.clientX, event.clientY)
-    create({ x: point.x - width / 2, y: point.y - height / 2 })
+    create({ x: point.x - width / 2, y: point.y - height / 2 }, kind)
   }
   function erase() {
     if (!selection) return
@@ -407,17 +438,17 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
                 const { x, y } = position(node.id)
                 const candidate = pending !== undefined && pending.nodeId !== node.id
                 return <div key={node.id} className="rbd-node" style={{ left: x + dx, top: y + dy, width, height }}>
-                  <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
+                  {node.kind !== RBD_START && <button className={'rbd-port input' + (candidate && pending?.stub === 'out' ? ' candidate' : '')}
                     aria-label={`Eingang ${name(node.id)}`} data-stub="in" data-node-id={node.id}
-                    onPointerDown={event => startConnect(event, node.id, 'in')} />
+                    onPointerDown={event => startConnect(event, node.id, 'in')} />}
                   <button className="rbd-block" aria-pressed={selection === node.id}
                     onClick={() => select(node.id)} onPointerDown={event => startMove(event, node.id)}>
                     {name(node.id)}
                   </button>
-                  <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
+                  {node.kind !== RBD_END && <button className={'rbd-port output' + (candidate && pending?.stub === 'in' ? ' candidate' : '')}
                     aria-label={`Ausgang ${name(node.id)}`} data-stub="out" data-node-id={node.id}
                     aria-pressed={pending?.nodeId === node.id && pending.stub === 'out'}
-                    onPointerDown={event => startConnect(event, node.id, 'out')} />
+                    onPointerDown={event => startConnect(event, node.id, 'out')} />}
                 </div>
               })}
             </div>
@@ -426,6 +457,11 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
         </div>
         <aside aria-label="Blockpalette">
           <h3>Blöcke</h3>
+          <button draggable={!present(RBD_START)} disabled={present(RBD_START)} aria-label="Anfang einfügen"
+            onDragStart={e => e.dataTransfer.setData(blockType, RBD_START)}
+            onClick={() => create(besideNodes('left'), RBD_START)}>
+            Anfang
+          </button>
           <button draggable onDragStart={e => e.dataTransfer.setData(blockType, blockKind)}
             onClick={() => {
               // Neue Blöcke erscheinen im aktuell sichtbaren Ausschnitt, nicht am
@@ -437,7 +473,13 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
             }}>
             {blockName}
           </button>
+          <button draggable={!present(RBD_END)} disabled={present(RBD_END)} aria-label="Ende einfügen"
+            onDragStart={e => e.dataTransfer.setData(blockType, RBD_END)}
+            onClick={() => create(besideNodes('right'), RBD_END)}>
+            Ende
+          </button>
           <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen. Mit Entf löschen.</p>
+          <p>Anfang und Ende sind optional und können nicht ausfallen. Sie werden gebraucht, wenn das Diagramm mit einer Parallelschaltung beginnt oder endet.</p>
           <p role="status">{message}</p>
           {selectedComponent && selectedNode && (
             <ComponentParameters key={selectedNode.id} component={selectedComponent}

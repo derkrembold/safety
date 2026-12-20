@@ -43,6 +43,11 @@ import { BddError } from './types'
  * before `buildBdd`'s own node-count limit ever got a chance to apply. The per-node
  * memoisation here is linear in the diagram's size instead.
  */
+/** Anfang and Ende of a block diagram (#88): no component, they never fail. */
+export const RBD_START = 'START'
+export const RBD_END = 'END'
+export const isRbdTerminal = (kind: string) => kind === RBD_START || kind === RBD_END
+
 export function buildBddFromRbdDiagram(
   diagram: DiagramDocument,
   registry: ComponentRegistry,
@@ -67,9 +72,11 @@ export function rbdFailureExpression(diagram: DiagramDocument, registry: Compone
   if (ends.length !== 1) throw new BddError('Das Zuverlässigkeitsdiagramm muss genau einen Endpunkt haben.')
   const componentOf = new Map<NodeId, ComponentId>()
   for (const node of nodes) {
+    if (isRbdTerminal(node.kind)) continue
     if (node.componentRef === undefined) throw new BddError(`Block ${node.id} ohne Komponentenidentität.`)
     componentOf.set(node.id, node.componentRef)
   }
+  if (!componentOf.size) throw new BddError('Das Zuverlässigkeitsdiagramm enthält keinen Block.')
 
   const variables = new Map<ComponentId, LogicExpr>()
   const variable = (component: ComponentId): LogicExpr => {
@@ -80,25 +87,33 @@ export function rbdFailureExpression(diagram: DiagramDocument, registry: Compone
     return created
   }
 
+  // `null` stands for "can never fail": Anfang and Ende (#88) have no failure of their
+  // own, and an onward part that reaches the Ende directly cannot fail either.
+  const and = (parts: readonly (LogicExpr | null)[]): LogicExpr | null =>
+    parts.some(part => part === null) ? null : { kind: 'and', children: parts as LogicExpr[] }
+  const or = (a: LogicExpr | null, b: LogicExpr | null): LogicExpr | null =>
+    a === null ? b : b === null ? a : { kind: 'or', children: [a, b] }
+
   // Iterative post-order (two-phase stack, as in `buildBddFromElements`): push a node
   // unexpanded, then its successors; a node is only resolved once every successor
   // already has a cached `failed` expression, so children are always ready first.
   const start = rootNodes(diagram)[0]!
-  const failedFrom = new Map<NodeId, LogicExpr>()
+  const failedFrom = new Map<NodeId, LogicExpr | null>()
   const stack: { id: NodeId; expanded: boolean }[] = [{ id: start.id, expanded: false }]
   while (stack.length) {
     const frame = stack.pop()!
     if (failedFrom.has(frame.id)) continue
     const next = successorsOf(diagram, frame.id)
     if (frame.expanded || next.length === 0) {
-      const ownFailure = variable(componentOf.get(frame.id)!)
-      failedFrom.set(frame.id, next.length === 0
-        ? ownFailure
-        : { kind: 'or', children: [ownFailure, { kind: 'and', children: next.map(id => failedFrom.get(id)!) }] })
+      const component = componentOf.get(frame.id)
+      const ownFailure = component === undefined ? null : variable(component)
+      failedFrom.set(frame.id, or(ownFailure, next.length === 0 ? null : and(next.map(id => failedFrom.get(id)!))))
       continue
     }
     stack.push({ id: frame.id, expanded: true })
     for (const successor of next) stack.push({ id: successor, expanded: false })
   }
-  return failedFrom.get(start.id)!
+  const failure = failedFrom.get(start.id)
+  if (!failure) throw new BddError('Anfang und Ende sind direkt verbunden, ohne Block dazwischen.')
+  return failure
 }

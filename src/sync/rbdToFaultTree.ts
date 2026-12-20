@@ -1,4 +1,4 @@
-import { buildBdd, buildBddFromDiagram, rbdFailureExpression, type Bdd } from '../core/bdd'
+import { buildBdd, buildBddFromDiagram, isRbdTerminal, RBD_END, RBD_START, rbdFailureExpression, type Bdd } from '../core/bdd'
 import { emptyDiagram, listNodes, predecessorsOf, successorsOf, type DiagramDocument, type DiagramNode, type Edge, type Point } from '../core/diagram'
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import { factorExpression, type GateTree } from '../core/logic/factor'
@@ -38,19 +38,38 @@ export function rbdBlockingMessage(diagram: DiagramDocument, registry: Component
   if (diagram.edges.some(edge => !diagram.nodes[edge.from] || !diagram.nodes[edge.to])) {
     problems.push('Eine Verbindung führt zu einem Block, den es nicht mehr gibt.')
   }
-  const unnamed = nodes.filter(node => node.componentRef === undefined || !Object.hasOwn(registry, node.componentRef))
+  const blocks = nodes.filter(node => !isRbdTerminal(node.kind))
+  const unnamed = blocks.filter(node => node.componentRef === undefined || !Object.hasOwn(registry, node.componentRef))
   if (unnamed.length) problems.push(`${list(unnamed.map(node => name(node.id)))} ohne Komponente.`)
+  if (!blocks.length) problems.push('Es gibt noch keinen Block.')
+  const anfang = nodes.find(node => node.kind === RBD_START)
+  const ende = nodes.find(node => node.kind === RBD_END)
+  const has = (verb: [string, string], items: readonly unknown[]) => items.length === 1 ? verb[0] : verb[1]
   const cycle = findCycle(diagram)
   if (cycle) {
     problems.push(`Die Verbindungen bilden einen Kreis: ${[...cycle, cycle[0]!].map(name).join(' → ')}.`)
   } else {
-    const starts = nodes.filter(node => predecessorsOf(diagram, node.id).length === 0)
-    const ends = nodes.filter(node => successorsOf(diagram, node.id).length === 0)
-    if (starts.length > 1) {
-      problems.push(`${list(starts.map(node => name(node.id)))} ${starts.length === 2 ? 'haben beide' : 'haben alle'} keinen Eingang. Nur der Startblock darf ohne Eingang sein.`)
+    if (anfang && ende && diagram.edges.some(edge => edge.from === anfang.id && edge.to === ende.id)) {
+      problems.push('Anfang und Ende sind direkt verbunden, ohne Block dazwischen.')
     }
-    if (ends.length > 1) {
-      problems.push(`${list(ends.map(node => name(node.id)))} ${ends.length === 2 ? 'haben beide' : 'haben alle'} keinen Ausgang. Nur der Endblock darf ohne Ausgang sein.`)
+    // An unconnected Anfang/Ende gets its own sentence, not a place in the lists below.
+    const looseAnfang = anfang !== undefined && successorsOf(diagram, anfang.id).length === 0
+    const looseEnde = ende !== undefined && predecessorsOf(diagram, ende.id).length === 0
+    if (looseAnfang) problems.push('Der Anfang ist noch mit keinem Block verbunden.')
+    if (looseEnde) problems.push('Das Ende ist noch mit keinem Block verbunden.')
+    const starts = nodes.filter(node => predecessorsOf(diagram, node.id).length === 0 &&
+      node !== anfang && !(looseEnde && node === ende))
+    const ends = nodes.filter(node => successorsOf(diagram, node.id).length === 0 &&
+      node !== ende && !(looseAnfang && node === anfang))
+    if (anfang && starts.length) {
+      problems.push(`${list(starts.map(node => name(node.id)))} ${has(['hat', 'haben'], starts)} keinen Eingang. Jeder Block muss vom Anfang aus erreichbar sein.`)
+    } else if (!anfang && starts.length > 1) {
+      problems.push(`${list(starts.map(node => name(node.id)))} ${starts.length === 2 ? 'haben beide' : 'haben alle'} keinen Eingang. Nur der Startblock darf ohne Eingang sein. Für eine Parallelschaltung am Anfang einen Anfang aus der Palette setzen.`)
+    }
+    if (ende && ends.length) {
+      problems.push(`${list(ends.map(node => name(node.id)))} ${has(['hat', 'haben'], ends)} keinen Ausgang. Jeder Block muss zum Ende führen.`)
+    } else if (!ende && ends.length > 1) {
+      problems.push(`${list(ends.map(node => name(node.id)))} ${ends.length === 2 ? 'haben beide' : 'haben alle'} keinen Ausgang. Nur der Endblock darf ohne Ausgang sein. Für eine Parallelschaltung am Schluss ein Ende aus der Palette setzen.`)
     }
   }
   if (!problems.length) return undefined
@@ -61,6 +80,8 @@ function blockName(node: DiagramNode | undefined, registry: ComponentRegistry): 
   if (!node) return '?'
   const component = node.componentRef !== undefined && Object.hasOwn(registry, node.componentRef)
     ? registry[node.componentRef] : undefined
+  if (node.kind === RBD_START) return 'Anfang'
+  if (node.kind === RBD_END) return 'Ende'
   return node.label ?? component?.name ?? node.kind
 }
 
