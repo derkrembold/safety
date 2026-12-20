@@ -4,7 +4,11 @@
 /* #57: der Ergebnisbereich steht unter dem Elementfeld, nicht daneben -- dieselbe
    senkrechte Anordnung wie .ft-canvas-column im Fehlerbaum. */
 .rbd-canvas-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.rbd-scroll { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: 6px; }
+/* #56: feste Höhe statt max-height -- sonst folgt die eigene Höhe des Rollrahmens dem
+   Inhalt (shrink-to-fit bis zur Grenze), und der Viewport, den die Fläche zur eigenen
+   Größe heranzieht, hinge am eigenen Inhalt: dieselbe Rückkopplungsschleife wie beim
+   Scrollbalken im Fehlerbaum (#48), nur über die Höhe statt den Scrollbalken. */
+.rbd-scroll { overflow: auto; height: 72vh; border: 1px solid var(--border); border-radius: 6px; }
 .rbd-canvas {
   position: relative;
   background: radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 20px 20px var(--bg-sunken);
