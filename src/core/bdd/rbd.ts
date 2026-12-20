@@ -48,6 +48,11 @@ export function buildBddFromRbdDiagram(
   registry: ComponentRegistry,
   options: BddBuildOptions = {},
 ): Bdd {
+  return buildBdd(rbdFailureExpression(diagram, registry), options)
+}
+
+/** The system-failure expression behind {@link buildBddFromRbdDiagram}, before BDD construction. */
+export function rbdFailureExpression(diagram: DiagramDocument, registry: ComponentRegistry): LogicExpr {
   const nodes = listNodes(diagram)
   if (!nodes.length) throw new BddError('Das Zuverlässigkeitsdiagramm ist leer.')
   const issues = [...validateGraphStructure(diagram), ...validateComponentRefs(diagram, registry)]
@@ -95,5 +100,5 @@ export function buildBddFromRbdDiagram(
     stack.push({ id: frame.id, expanded: true })
     for (const successor of next) stack.push({ id: successor, expanded: false })
   }
-  return buildBdd(failedFrom.get(start.id)!, options)
+  return failedFrom.get(start.id)!
 }
