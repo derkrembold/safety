@@ -296,8 +296,8 @@ describe('Zuverlässigkeitsdiagramm project/export integration (#53)', () => {
   it('saves blocks and connections into the project model with flow-direction edges, and restores them from a real exported file', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Zuverlässigkeitsdiagramm' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Block' }))
+    fireEvent.doubleClick(screen.getByText('Block'))
+    fireEvent.doubleClick(screen.getByText('Block'))
     connectRbd('Block 1', 'Block 2')
 
     const saved = await exportProject()

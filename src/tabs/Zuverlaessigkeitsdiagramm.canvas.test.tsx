@@ -50,7 +50,7 @@ describe('Wachsende Zeichenfläche (#56)', () => {
     mockCanvasSize(800, 600)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(585)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
     const block1 = screen.getByRole('button', { name: 'Block 1' })
     fireEvent.pointerDown(block1, { button: 0, clientX: 32, clientY: 32 })
     fireEvent.pointerMove(window, { clientX: 2032, clientY: 32 }) // weit nach rechts: nur die Breite läuft über.
@@ -62,7 +62,7 @@ describe('Wachsende Zeichenfläche (#56)', () => {
   it('erweitert die Fläche statt einen Block am Viewportrand zu begrenzen', () => {
     mockCanvasSize(200, 200)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
     const block1 = screen.getByRole('button', { name: 'Block 1' })
     fireEvent.pointerDown(block1, { button: 0, clientX: 50, clientY: 50 })
     fireEvent.pointerMove(window, { clientX: 900, clientY: 900 })
@@ -81,7 +81,7 @@ describe('Wachsende Zeichenfläche (#56)', () => {
     // gegen die Ursprungsverschiebung auf, und die Fläche wächst nie.
     mockCanvasSize(200, 200)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
     const block1 = screen.getByRole('button', { name: 'Block 1' })
     fireEvent.pointerDown(block1, { button: 0, clientX: 100, clientY: 100 })
     fireEvent.pointerMove(window, { clientX: -700, clientY: -700 })
@@ -97,8 +97,8 @@ describe('Wachsende Zeichenfläche (#56)', () => {
   it('erweitert die Fläche über den linken/oberen Rand hinaus und gleicht den Scrollversatz aus', () => {
     mockCanvasSize(200, 200)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 2 @ (222,32), bleibt als Anker stehen.
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 2 @ (222,32), bleibt als Anker stehen.
     const block1 = screen.getByRole('button', { name: 'Block 1' })
     fireEvent.pointerDown(block1, { button: 0, clientX: 100, clientY: 100 })
     fireEvent.pointerMove(window, { clientX: -700, clientY: -700 })
@@ -118,8 +118,8 @@ describe('Wachsende Zeichenfläche (#56)', () => {
   it('nimmt rückwärts laufende Verbindungskurven vollständig in die Fläche auf (Codex-Review PR #81)', () => {
     mockCanvasSize(200, 200)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 2 @ (222,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 2 @ (222,32)
     // Block 2 -> Block 1: vom rechten Ausgang (x=366) zum linken Eingang (x=32).
     const original = document.elementFromPoint
     document.elementFromPoint = () => screen.getByRole('button', { name: 'Eingang Block 1' })
@@ -142,8 +142,8 @@ describe('Wachsende Zeichenfläche (#56)', () => {
   it('springt beim Weiterziehen nach einer Ursprungsverschiebung nicht zurück (wie Codex-Regression PR #35 im Fehlerbaum)', () => {
     mockCanvasSize(200, 200)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 1 @ (32,32)
-    fireEvent.click(screen.getByRole('button', { name: 'Block' })) // Block 2 @ (222,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 1 @ (32,32)
+    fireEvent.doubleClick(screen.getByText('Block')) // Block 2 @ (222,32)
     const canvas = screen.getByLabelText('Diagrammfläche')
     const scroll = canvas.parentElement!
     // Das Surface-Rechteck hängt im Browser vom aktuellen Scrollversatz ab.

@@ -30,7 +30,7 @@ function connect(fromLabel: string, toLabel: string) {
 function openRbdWithBlocks(count: number) {
   render(<App />)
   fireEvent.click(button('Zuverlässigkeitsdiagramm'))
-  for (let i = 0; i < count; i++) fireEvent.click(button('Block'))
+  for (let i = 0; i < count; i++) fireEvent.doubleClick(screen.getByText('Block'))
 }
 
 function importText(container: HTMLElement, text: string) {
@@ -173,7 +173,7 @@ describe('Import und Rückfrage vor dem Überschreiben (#58)', () => {
     connect('Block 1', 'Block 2')
     fireEvent.click(button('Fehlerbaumanalyse'))
     fireEvent.click(button('Zuverlässigkeitsdiagramm'))
-    fireEvent.click(button('Block'))
+    fireEvent.doubleClick(screen.getByText('Block'))
     connect('Block 2', 'Block 3')
     fireEvent.click(button('Fehlerbaumanalyse'))
     expect(onRbdTab()).toBe(false)

@@ -1,9 +1,12 @@
 .rbd { width: 100%; min-width: 0; }
 .rbd h2 { margin-bottom: 16px; }
-.rbd-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 16px; }
+/* #90: dieselbe Aufteilung wie .ft-editor: Zeichenfläche links, .ft-side-column rechts. */
+.rbd-workspace { display: flex; gap: 16px; min-width: 0; }
 /* #57: der Ergebnisbereich steht unter dem Elementfeld, nicht daneben -- dieselbe
    senkrechte Anordnung wie .ft-canvas-column im Fehlerbaum. */
-.rbd-canvas-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rbd-canvas-column { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Bezugsrahmen für .ft-empty und .ft-notice, wie .ft-canvas-frame im Fehlerbaum. */
+.rbd-canvas-frame { position: relative; min-width: 0; }
 /* #56: feste Höhe statt max-height -- sonst folgt die eigene Höhe des Rollrahmens dem
    Inhalt (shrink-to-fit bis zur Grenze), und der Viewport, den die Fläche zur eigenen
    Größe heranzieht, hinge am eigenen Inhalt: dieselbe Rückkopplungsschleife wie beim
@@ -52,11 +55,10 @@
  */
 .rbd .rbd-port[aria-pressed=true] { border-color: var(--accent); background: var(--bg-sunken); }
 .rbd .rbd-port.candidate { background: var(--accent); }
-.rbd aside { display: flex; flex-direction: column; gap: 10px; align-self: start; }
-.rbd aside h3 { margin: 0; }
-.rbd aside button { padding: 8px; }
-.rbd aside p { font-size: 13px; color: var(--text-muted); }
-.rbd button:disabled { opacity: .5; cursor: default; }
-@media (max-width: 640px) {
-  .rbd-workspace { grid-template-columns: minmax(0, 1fr); }
+/* #90: Anfang/Ende in der Palette, solange schon eines auf der Fläche liegt (#88). */
+.rbd .ft-sidebar-item.unavailable { opacity: .5; cursor: default; }
+.rbd .ft-sidebar-item.unavailable:hover { border-color: var(--border); background: none; }
+.rbd-palette-port { fill: var(--bg-sunken); stroke: var(--accent); stroke-width: 1.5; }
+@media (max-width: 680px) {
+  .rbd-workspace { flex-direction: column; }
 }
