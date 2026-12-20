@@ -18,10 +18,12 @@ export function isEmptyDiagram(diagram: DiagramDocument | undefined): boolean {
  * layout. Konzept.md: only content changes are carried over, moving blocks is not.
  */
 export function contentSignature(diagram: DiagramDocument | undefined): string {
-  if (!diagram) return '[]'
-  const nodes = listNodes(diagram).map(node => [node.id, node.kind, node.componentRef ?? ''] as const)
+  // A diagram that was never created has the same content as an empty one. Otherwise
+  // merely visiting the block-diagram tab of a new project would count as a change and
+  // try to replace the fault tree with an empty one.
+  const nodes = listNodes(diagram ?? emptyDiagram()).map(node => [node.id, node.kind, node.componentRef ?? ''] as const)
     .sort((a, b) => a[0].localeCompare(b[0]))
-  const edges = diagram.edges.map(edge => [edge.from, edge.to] as const)
+  const edges = (diagram?.edges ?? []).map(edge => [edge.from, edge.to] as const)
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
   return JSON.stringify([nodes, edges])
 }

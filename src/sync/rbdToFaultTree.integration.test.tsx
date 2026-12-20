@@ -71,6 +71,20 @@ describe('Reiterwechsel aus dem Zuverlässigkeitsdiagramm (#58)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('keinen Ausgang')
   })
 
+  it('lässt einen Fehlerbaum unangetastet, wenn das nie angelegte Zuverlässigkeitsdiagramm nur angesehen wird', () => {
+    // In einem neuen Projekt gibt es das Zuverlässigkeitsdiagramm noch gar nicht
+    // (`undefined`). Das galt beim Verlassen als Änderung gegenüber einem leeren Diagramm,
+    // die App wollte den Fehlerbaum durch einen leeren ersetzen und fragte nach.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<App />)
+    fireEvent.doubleClick(screen.getByText('Standardeingang'))
+    fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+    fireEvent.click(button('Fehlerbaumanalyse'))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onRbdTab()).toBe(false)
+    expect(button('Element Eingang 1 auswählen')).toBeInTheDocument()
+  })
+
   it('lässt ein leeres Diagramm ohne Weiteres verlassen', () => {
     openRbdWithBlocks(0)
     fireEvent.click(button('Fehlerbaumanalyse'))
