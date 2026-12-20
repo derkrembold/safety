@@ -1,4 +1,4 @@
-import { buildBdd, buildBddFromDiagram, isRbdTerminal, RBD_END, RBD_START, rbdFailureExpression, type Bdd } from '../core/bdd'
+import { buildBdd, buildBddFromDiagram, isRbdTerminal, RBD_END, RBD_START, rbdFailureExpression, rbdTerminalProblems, type Bdd } from '../core/bdd'
 import { emptyDiagram, listNodes, predecessorsOf, successorsOf, type DiagramDocument, type DiagramNode, type Edge, type Point } from '../core/diagram'
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import { factorExpression, type GateTree } from '../core/logic/factor'
@@ -42,6 +42,7 @@ export function rbdBlockingMessage(diagram: DiagramDocument, registry: Component
   const unnamed = blocks.filter(node => node.componentRef === undefined || !Object.hasOwn(registry, node.componentRef))
   if (unnamed.length) problems.push(`${list(unnamed.map(node => name(node.id)))} ohne Komponente.`)
   if (!blocks.length) problems.push('Es gibt noch keinen Block.')
+  problems.push(...rbdTerminalProblems(diagram))
   const anfang = nodes.find(node => node.kind === RBD_START)
   const ende = nodes.find(node => node.kind === RBD_END)
   const has = (verb: [string, string], items: readonly unknown[]) => items.length === 1 ? verb[0] : verb[1]

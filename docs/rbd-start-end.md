@@ -24,9 +24,9 @@ sich etwa `UND(A, B)` nicht darstellen. Gestaltung mit Derk am 20.12.2026 abgest
   genau einer ohne Ausgang). Alte Projekte bleiben unverändert gültig.
 
 Die Regel „liegt ein Anfang auf der Fläche, ist er das einzige Element ohne Eingang“
-musste nicht eigens programmiert werden. Der Anfang hat nie einen Eingang, die
-bestehende Prüfung „genau ein Element ohne Eingang“ erzwingt sie also schon. Entsprechend
-für das Ende.
+folgt aus der bestehenden Prüfung „genau ein Element ohne Eingang“, solange der Anfang
+selbst keinen Eingang hat. Das garantiert der Editor, eine importierte Datei aber nicht.
+Deshalb gibt es zusätzlich `rbdTerminalProblems()` (siehe Codex-Fund unten).
 
 ## Berechnung
 
@@ -58,9 +58,25 @@ Fehlerbaum nicht auf.
 Anlegen und Löschen laufen über dieselben Aktionen wie bei Blöcken (`rbd-block-created`,
 `rbd-block-deleted`), mit `details.kind` `START` bzw. `END` und leeren `componentIds`.
 
+## Codex-Fund: Regeln auch für importierte Modelle (PR #89)
+
+**[P2]** Die Palette verhindert doppelte oder falsch angeschlossene Anfang-/Ende-Elemente,
+eine importierte Datei aber nicht. Codex hat ein Projekt mit `Anfang1 → Anfang2 → A → Ende`
+importiert: Es wurde berechnet und nach einer Änderung ohne Meldung in einen Fehlerbaum
+umgewandelt. Die generische Graphprüfung garantiert nur *einen* Anfangs- und Endpunkt des
+Graphen, nicht, dass die typisierten Elemente dort sitzen. Die Annahme oben, die Regel
+ergebe sich von selbst, galt deshalb nur für Modelle aus dem Editor.
+
+Fix: `rbdTerminalProblems()` in `src/core/bdd/rbd.ts` prüft höchstens einen Anfang und ein
+Ende, keinen Eingang am Anfang, keinen Ausgang am Ende und keine Komponente an beiden. Die
+Berechnung (`rbdFailureExpression()`) und die Prüfung beim Reiterwechsel
+(`rbdBlockingMessage()`) verwenden dieselbe Funktion. Neue Tests decken alle fünf Fälle ab,
+dazu Codex' Import über die echte Oberfläche. Gegen den Stand vor dem Fix schlagen alle 5
+neuen Tests fehl.
+
 ## Verifikation am 20. Dezember 2026
 
-385 Tests in 37 Dateien bestanden. Neu sind:
+390 Tests in 37 Dateien bestanden (nach dem Codex-Fix). Neu sind:
 
 - `src/sync/terminals.test.ts` (11): Parallelschaltung zwischen Anfang und Ende, Serie
   unverändert, Parallelschaltung nur am Schluss, direkte Verbindung und Diagramm ohne

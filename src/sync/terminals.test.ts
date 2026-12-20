@@ -4,7 +4,7 @@ import { rbdFailureExpression, RBD_END, RBD_START } from '../core/bdd'
 import type { DiagramDocument, DiagramNode } from '../core/diagram'
 import { asComponentId, asEdgeId, asNodeId } from '../core/ids'
 import { calculateResults } from '../fehlerbaum/results'
-import { deriveFaultTree, faultTreeMatches, rbdBlockingMessage } from './rbdToFaultTree'
+import { deriveFaultTree, faultTreeMatches, leaveRbd, rbdBlockingMessage } from './rbdToFaultTree'
 
 /**
  * Anfang und Ende im Zuverlässigkeitsdiagramm (#88). `anfang`/`ende` in den Kanten sind
@@ -17,8 +17,8 @@ function rbd(edges: string, blocks: string[] = []): Project {
   const components: Record<string, ComponentDefinition> = {}
   const nodes: Record<string, DiagramNode> = {}
   for (const name of names) {
-    if (name === 'anfang' || name === 'ende') {
-      nodes[name] = { id: asNodeId(name), kind: name === 'anfang' ? RBD_START : RBD_END }
+    if (name.startsWith('anfang') || name.startsWith('ende')) {
+      nodes[name] = { id: asNodeId(name), kind: name.startsWith('anfang') ? RBD_START : RBD_END }
     } else {
       components[name] = { id: asComponentId(name), name, failureRate: 1e-4 }
       nodes[name] = { id: asNodeId(name), kind: 'BLOCK', componentRef: asComponentId(name) }
@@ -117,5 +117,43 @@ describe('Meldungen mit Anfang und Ende (#88)', () => {
   it('meldet ein Diagramm ganz ohne Block und eine direkte Verbindung', () => {
     expect(message(rbd('anfang>ende'))).toContain('Es gibt noch keinen Block.')
     expect(message(rbd('anfang>ende'))).toContain('direkt verbunden')
+  })
+})
+
+describe('Regeln für Anfang und Ende auch bei importierten Modellen (Codex-Review PR #89)', () => {
+  const rejects = (project: Project, text: string) => {
+    const diagram = project.diagrams.zuverlaessigkeitsdiagramm!
+    expect(rbdBlockingMessage(diagram, project.components)).toContain(text)
+    expect(() => rbdFailureExpression(diagram, project.components)).toThrow(text)
+    expect(leaveRbd(project, undefined).kind).toBe('blocked')
+  }
+
+  it('lehnt zwei Anfänge ab (Codex\' Fall: Anfang1 → Anfang2 → A → Ende)', () => {
+    rejects(rbd('anfang>anfang2 anfang2>a a>ende'), 'Es gibt 2 Anfänge, erlaubt ist höchstens einer.')
+  })
+
+  it('lehnt zwei Enden ab', () => {
+    rejects(rbd('a>ende ende>ende2'), 'Es gibt 2 Enden, erlaubt ist höchstens eines.')
+  })
+
+  it('lehnt einen Anfang mit Eingang und ein Ende mit Ausgang ab', () => {
+    rejects(rbd('a>anfang anfang>b'), 'Der Anfang darf keinen Eingang haben.')
+    rejects(rbd('a>ende ende>b'), 'Das Ende darf keinen Ausgang haben.')
+  })
+
+  it('lehnt Anfang oder Ende mit Komponente ab', () => {
+    const project = rbd('anfang>a a>ende')
+    const diagram = project.diagrams.zuverlaessigkeitsdiagramm!
+    const withRef = {
+      ...project,
+      diagrams: {
+        ...project.diagrams,
+        zuverlaessigkeitsdiagramm: {
+          ...diagram,
+          nodes: { ...diagram.nodes, anfang: { ...diagram.nodes.anfang!, componentRef: asComponentId('a') } },
+        },
+      },
+    }
+    rejects(withRef, 'Anfang und Ende dürfen keine Komponente haben.')
   })
 })

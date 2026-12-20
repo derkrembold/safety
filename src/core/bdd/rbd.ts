@@ -48,6 +48,30 @@ export const RBD_START = 'START'
 export const RBD_END = 'END'
 export const isRbdTerminal = (kind: string) => kind === RBD_START || kind === RBD_END
 
+/**
+ * Rules for Anfang/Ende that the generic graph checks do not cover (Codex-Review PR #89):
+ * they only guarantee *some* single start and end, not that the typed elements sit there.
+ * The palette already prevents these cases, but an imported file need not.
+ */
+export function rbdTerminalProblems(diagram: DiagramDocument): string[] {
+  const nodes = listNodes(diagram)
+  const problems: string[] = []
+  const starts = nodes.filter(node => node.kind === RBD_START)
+  const ends = nodes.filter(node => node.kind === RBD_END)
+  if (starts.length > 1) problems.push(`Es gibt ${starts.length} Anfänge, erlaubt ist höchstens einer.`)
+  if (ends.length > 1) problems.push(`Es gibt ${ends.length} Enden, erlaubt ist höchstens eines.`)
+  if (starts.some(node => diagram.edges.some(edge => edge.to === node.id))) {
+    problems.push('Der Anfang darf keinen Eingang haben.')
+  }
+  if (ends.some(node => diagram.edges.some(edge => edge.from === node.id))) {
+    problems.push('Das Ende darf keinen Ausgang haben.')
+  }
+  if ([...starts, ...ends].some(node => node.componentRef !== undefined)) {
+    problems.push('Anfang und Ende dürfen keine Komponente haben.')
+  }
+  return problems
+}
+
 export function buildBddFromRbdDiagram(
   diagram: DiagramDocument,
   registry: ComponentRegistry,
@@ -62,6 +86,8 @@ export function rbdFailureExpression(diagram: DiagramDocument, registry: Compone
   if (!nodes.length) throw new BddError('Das Zuverlässigkeitsdiagramm ist leer.')
   const issues = [...validateGraphStructure(diagram), ...validateComponentRefs(diagram, registry)]
   if (issues.length) throw new BddError(issues.map(issue => issue.message).join('\n'))
+  const terminalProblems = rbdTerminalProblems(diagram)
+  if (terminalProblems.length) throw new BddError(terminalProblems.join(' '))
   // `validateGraphStructure` already guarantees exactly one root (start, no incoming
   // edge) for a non-empty, cycle-free diagram -- but not a unique end. Without this, a
   // diagram with several never-converging ends (e.g. `a -> b` and `a -> c`, no further

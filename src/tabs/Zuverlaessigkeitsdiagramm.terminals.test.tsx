@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
+import { createEmptyProject } from '../core'
 import { appLogger } from '../debug/appLogger'
 
 /** Anfang- und Ende-Element im Zuverlässigkeitsdiagramm, über die echte Oberfläche (#88). */
@@ -121,4 +122,39 @@ describe('Anfang und Ende im Zuverlässigkeitsdiagramm (#88)', () => {
     ])
     fireEvent.click(screen.getByRole('checkbox', { name: 'Debug-Modus' }))
   })
+
+  it('verhindert den Wechsel bei einer importierten Datei mit zwei Anfängen (Codex-Review PR #89)', async () => {
+    const project = createEmptyProject('Doppelt')
+    project.components = { a: { id: 'a' as never, name: 'A', failureRate: 1e-4 } }
+    project.diagrams.zuverlaessigkeitsdiagramm = {
+      nodes: {
+        s1: { id: 's1' as never, kind: 'START' },
+        s2: { id: 's2' as never, kind: 'START' },
+        a: { id: 'a' as never, kind: 'BLOCK', componentRef: 'a' as never },
+        e: { id: 'e' as never, kind: 'END' },
+      },
+      edges: [
+        { id: 'e1' as never, from: 's1' as never, to: 's2' as never },
+        { id: 'e2' as never, from: 's2' as never, to: 'a' as never },
+        { id: 'e3' as never, from: 'a' as never, to: 'e' as never },
+      ],
+      layout: { s1: { x: 32, y: 32 }, s2: { x: 222, y: 32 }, a: { x: 412, y: 32 }, e: { x: 602, y: 32 } },
+      provenance: { origin: 'authored', stale: false },
+    }
+    const { container } = render(<App />)
+    fireEvent.click(button('Zuverlässigkeitsdiagramm'))
+    const text = JSON.stringify(project)
+    const file = new File([text], 'project.safety.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(text) })
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [file] } })
+    await screen.findByRole('button', { name: 'A' })
+    // Wie in Codex' Reproduktion: einen weiteren Block als Zweig A -> Block -> Ende anschließen.
+    fireEvent.click(button('Block'))
+    connect('A', 'Block 1')
+    connect('Block 1', 'Ende')
+    fireEvent.click(button('Fehlerbaumanalyse'))
+    expect(screen.getByLabelText('Diagrammfläche')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Es gibt 2 Anfänge, erlaubt ist höchstens einer.')
+  })
 })
+
