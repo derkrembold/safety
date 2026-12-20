@@ -63,6 +63,17 @@ interface Pending {
   pointer: Point
 }
 
+/** Kleines Symbol für die Palette, im Stil von `ElementGlyph` im Fehlerbaum (#90). */
+function PaletteGlyph({ kind }: { kind: string }) {
+  return (
+    <>
+      <rect className="glyph" x={5} y={14} width={34} height={16} rx={3} />
+      {kind !== RBD_START && <circle className="rbd-palette-port" cx={5} cy={22} r={3.5} />}
+      {kind !== RBD_END && <circle className="rbd-palette-port" cx={39} cy={22} r={3.5} />}
+    </>
+  )
+}
+
 export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSave }: {
   project: Project
   onChange: (project: Project) => void
@@ -345,6 +356,12 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   // andere Funktion in dieser Komponente nicht gesondert memoisiert (ebenso wenig wie
   // `save`, `create`, `connect`, ...), würde also bei jedem Render neu abonniert. Der Ref
   // hält stattdessen die jeweils aktuelle Fassung, und der Effekt selbst läuft nur einmal.
+  // Meldungen verschwinden wie `notice` im Fehlerbaum nach 4 Sekunden (#90).
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [message])
   const eraseRef = useRef(erase)
   useEffect(() => { eraseRef.current = erase })
   /**
@@ -406,11 +423,28 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
     const h = Math.max(scrollbarSize.h, viewport.h - scroll.clientHeight)
     if (w !== scrollbarSize.w || h !== scrollbarSize.h) setScrollbarSize({ w, h })
   }, [surfaceSize.w, surfaceSize.h, viewport.w, viewport.h, scrollbarSize])
+  /** Doppelklick in der Palette, wie `onAdd` der `Sidebar` im Fehlerbaum. */
+  function insertFromPalette(kind: string) {
+    if (kind === RBD_START) return create(besideNodes('left'), RBD_START)
+    if (kind === RBD_END) return create(besideNodes('right'), RBD_END)
+    // Neue Blöcke erscheinen im aktuell sichtbaren Ausschnitt, nicht am Modellursprung --
+    // derselbe Bezug wie `addElement` im Fehlerbaum, sobald die Fläche gescrollt oder nach
+    // links/oben gewachsen ist (#56).
+    const scroll = scrollRef.current
+    const base = scroll ? { x: scroll.scrollLeft + origin.x, y: scroll.scrollTop + origin.y } : { x: 0, y: 0 }
+    create({ x: base.x + 32 + nodes.length % 3 * 190, y: base.y + 32 + Math.floor(nodes.length / 3) * 90 })
+  }
+  const paletteItems = [
+    { kind: RBD_START, label: terminalName[RBD_START]! },
+    { kind: blockKind, label: blockName },
+    { kind: RBD_END, label: terminalName[RBD_END]! },
+  ]
   return (
     <section className="rbd">
       <h2>Zuverlässigkeitsdiagramm</h2>
       <div className="rbd-workspace">
         <div className="rbd-canvas-column">
+          <div className="rbd-canvas-frame">
           <div ref={scrollRef} className="rbd-scroll">
             <div ref={canvasRef} className="rbd-canvas" aria-label="Diagrammfläche"
               style={{ width: surfaceSize.w, height: surfaceSize.h }}
@@ -453,34 +487,36 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
               })}
             </div>
           </div>
+          {nodes.length === 0 && <p className="ft-empty">Blöcke aus der Seitenleiste in dieses Feld ziehen.</p>}
+          {message && <div className="ft-notice" role="status">{message}</div>}
+          </div>
           <ResultsPanel project={project} tab={tab} />
         </div>
-        <aside aria-label="Blockpalette">
-          <h3>Blöcke</h3>
-          <button draggable={!present(RBD_START)} disabled={present(RBD_START)} aria-label="Anfang einfügen"
-            onDragStart={e => e.dataTransfer.setData(blockType, RBD_START)}
-            onClick={() => create(besideNodes('left'), RBD_START)}>
-            Anfang
-          </button>
-          <button draggable onDragStart={e => e.dataTransfer.setData(blockType, blockKind)}
-            onClick={() => {
-              // Neue Blöcke erscheinen im aktuell sichtbaren Ausschnitt, nicht am
-              // Modellursprung -- derselbe Bezug wie `addElement` im Fehlerbaum, sobald
-              // die Fläche gescrollt oder nach links/oben gewachsen ist (#56).
-              const scroll = scrollRef.current
-              const base = scroll ? { x: scroll.scrollLeft + origin.x, y: scroll.scrollTop + origin.y } : { x: 0, y: 0 }
-              create({ x: base.x + 32 + nodes.length % 3 * 190, y: base.y + 32 + Math.floor(nodes.length / 3) * 90 })
-            }}>
-            {blockName}
-          </button>
-          <button draggable={!present(RBD_END)} disabled={present(RBD_END)} aria-label="Ende einfügen"
-            onDragStart={e => e.dataTransfer.setData(blockType, RBD_END)}
-            onClick={() => create(besideNodes('right'), RBD_END)}>
-            Ende
-          </button>
-          <p>Block auf die Fläche ziehen. Zum Verbinden vom rechten Anschluss zum linken Anschluss des Zielblocks ziehen. Mit Entf löschen.</p>
-          <p>Anfang und Ende sind optional und können nicht ausfallen. Sie werden gebraucht, wenn das Diagramm mit einer Parallelschaltung beginnt oder endet.</p>
-          <p role="status">{message}</p>
+        {/* #90: dieselbe rechte Spalte wie im Fehlerbaum (`.ft-side-column` mit `Sidebar`). */}
+        <div className="ft-side-column">
+          <aside className="ft-sidebar" aria-label="Blockpalette">
+            <h3>Blöcke</h3>
+            {paletteItems.map(({ kind, label }) => {
+              const unavailable = isRbdTerminal(kind) && present(kind)
+              return (
+                <div key={kind} className={unavailable ? 'ft-sidebar-item unavailable' : 'ft-sidebar-item'}
+                  draggable={!unavailable} aria-disabled={unavailable || undefined}
+                  title={unavailable
+                    ? `${label} ist schon auf der Fläche. Es gibt höchstens ${kind === RBD_START ? 'einen Anfang' : 'ein Ende'}.`
+                    : kind === blockKind
+                      ? 'In das Feld ziehen oder doppelklicken'
+                      : 'In das Feld ziehen oder doppelklicken. Optional, kann nicht ausfallen: nötig, wenn das Diagramm mit einer Parallelschaltung beginnt oder endet.'}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(blockType, kind)
+                    event.dataTransfer.effectAllowed = 'copy'
+                  }}
+                  onDoubleClick={() => { if (!unavailable) insertFromPalette(kind) }}>
+                  <svg viewBox="0 0 44 44" width={44} height={44}><PaletteGlyph kind={kind} /></svg>
+                  <span>{label}</span>
+                </div>
+              )
+            })}
+          </aside>
           {selectedComponent && selectedNode && (
             <ComponentParameters key={selectedNode.id} component={selectedComponent}
               occurrenceLabel={name(selectedNode.id)} onSave={saveComponent} />
@@ -488,7 +524,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
           {onParametersSave && (
             <ProjectParameterPanel parameters={project.parameters} onSave={onParametersSave} />
           )}
-        </aside>
+        </div>
       </div>
     </section>
   )
