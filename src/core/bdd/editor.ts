@@ -220,7 +220,10 @@ function checkRoot(diagram: DiagramDocument, branchOf: ReadonlyMap<string, NodeI
     reachable.add(id)
     const node = diagram.nodes[id]
     if (!node) return undefined
-    if (node.kind !== BDD_NODE) continue
+    if (node.kind === BDD_ZERO || node.kind === BDD_ONE) continue
+    // Unbekannter Typ aus einer importierten Datei: wie ein offener Teil nicht prüfen, statt
+    // ihn im Compiler als Entscheidung zu lesen (Codex-Nachprüfung PR #98).
+    if (node.kind !== BDD_NODE) return undefined
     const low = branchOf.get(`${id}:low`), high = branchOf.get(`${id}:high`)
     // Noch offen: nicht prüfen, bis die letzte Verbindung gezogen ist.
     if (!node.componentRef || low === undefined || high === undefined) return undefined

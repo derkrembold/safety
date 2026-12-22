@@ -182,3 +182,17 @@ wird die Wurzel übersprungen, bevor die Reihenfolge bestimmt wird.
 Test: Codex' Beispiel mit der offenen Kette ist weiterhin monoton, auch mit einem Limit von
 94 Knoten. Mit dem vorherigen Stand schlägt der Test fehl. 474 Tests in 44 Dateien
 bestanden, Build und Oxlint erfolgreich.
+
+## Nachtrag: vierte Codex-Nachprüfung von PR #98
+
+**[P2] Ein unbekannter Knotentyp aus einer importierten Datei warf beim Reiterwechsel einen
+Fehler.** Die Vorprüfung in `checkRoot()` übersprang jeden Typ außer `BDD_NODE`. Der Compiler
+las dagegen alles außer 0 und 1 als Entscheidung und griff auf fehlende Nachfolger zu.
+
+Jetzt behandelt `checkRoot()` einen unbekannten Typ wie einen offenen Teil. Die Wurzel wird
+nicht geprüft, und es entsteht kein Fehler. Vorprüfung und Compiler sehen damit dieselben
+Typen.
+
+Tests: Die Prüfung einer Wurzel mit `LEGACY_TERMINAL` ergibt keinen Fehler. Nach dem Import
+eines solchen Projekts lässt sich der Reiter ohne Meldung verlassen. Mit dem vorherigen Stand
+schlagen beide Tests fehl. 476 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.

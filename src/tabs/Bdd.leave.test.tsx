@@ -35,6 +35,16 @@ async function open(value: Project) {
 }
 
 describe('Verlassen des BDD-Reiters', () => {
+  it('funktioniert auch mit einem unbekannten Knotentyp aus einer importierten Datei', async () => {
+    const value = project('o')
+    const bdd = value.diagrams.bdd!
+    value.diagrams.bdd = { ...bdd, nodes: { ...bdd.nodes, o: { id: 'o' as never, kind: 'LEGACY_TERMINAL' } } }
+    await open(value)
+    fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pumpe' })).not.toBeInTheDocument()
+  })
+
   it('ist gesperrt, solange das BDD eine Negation enthält', async () => {
     await open(project('z'))
     fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' }))

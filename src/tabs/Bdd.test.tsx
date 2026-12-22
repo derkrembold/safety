@@ -323,6 +323,11 @@ describe('bddMonotonicityViolation (Codex-Review PR #98)', () => {
     expect(bddMonotonicity(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)), 10)).toEqual({ kind: 'tooLarge' })
   })
 
+  it('überspringt eine Wurzel mit unbekanntem Knotentyp, ohne Fehler (Codex-Nachprüfung)', () => {
+    const legacy = bdd([['a', BDD_NODE, 'A'], ['x', 'LEGACY_TERMINAL'], ...ends], [['a', 'low', 'z'], ['a', 'high', 'x']])
+    expect(bddMonotonicity(legacy)).toEqual({ kind: 'monotone' })
+  })
+
   it('unvollständige Teile werden nicht geprüft', () => {
     expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ...ends], [['a', 'low', 'o']]))).toBeUndefined()
   })
