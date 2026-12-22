@@ -193,54 +193,64 @@ export function bddMonotonicity(diagram: DiagramDocument, maxNodes = 100_000): B
     hasParent.add(edge.to)
   }
   const roots = Object.values(diagram.nodes).filter(node => node.kind === BDD_NODE && !hasParent.has(node.id))
-  const index = new Map<ComponentId, number>()
-  const visited = new Set<string>()
-  const stack = roots.map(node => node.id).reverse()
-  while (stack.length) {
-    const id = stack.pop()!
-    if (visited.has(id)) continue
-    visited.add(id)
-    const node = diagram.nodes[id]
-    if (!node) continue
-    if (node.kind === BDD_NODE && node.componentRef && !index.has(node.componentRef)) index.set(node.componentRef, index.size)
-    for (const branch of ['high', 'low']) {
-      const next = branchOf.get(`${id}:${branch}`)
-      if (next !== undefined) stack.push(next)
-    }
-  }
-  const components = drawnOrder(diagram, branchOf, [...index.keys()])
-  components.forEach((component, i) => index.set(component, i))
-  const manager = new Robdd(maxNodes)
-  const compiled = new Map<string, Ref | null>()
-  /** ROBDD der Funktion ab `id`, oder `null`, wenn dort noch etwas offen ist. */
-  const compile = (id: NodeId): Ref | null => {
-    if (compiled.has(id)) return compiled.get(id)!
-    compiled.set(id, null) // schützt vor Kreisen aus importierten Dateien
-    const node = diagram.nodes[id]!
-    let result: Ref | null = null
-    if (node.kind === BDD_ZERO) result = 0
-    else if (node.kind === BDD_ONE) result = 1
-    else if (node.kind === BDD_NODE && node.componentRef) {
-      const low = branchOf.get(`${id}:low`), high = branchOf.get(`${id}:high`)
-      const l = low === undefined ? null : compile(low)
-      const h = high === undefined ? null : compile(high)
-      if (l !== null && h !== null) result = manager.ite(manager.mk(index.get(node.componentRef)!, 0, 1), h, l)
-    }
-    compiled.set(id, result)
-    return result
-  }
   try {
-    for (const node of roots) {
-      const root = compile(node.id)
-      if (root === null) continue
-      const violation = manager.violation(root)
-      if (violation) return { kind: 'violation', component: components[violation.variable]! }
+    for (const root of roots) {
+      const result = checkRoot(diagram, branchOf, root.id, maxNodes)
+      if (result) return result
     }
   } catch (error) {
     if (error instanceof TooLarge) return { kind: 'tooLarge' }
     throw error
   }
   return { kind: 'monotone' }
+}
+
+/**
+ * Prüft eine Wurzel für sich, mit eigener Variablenreihenfolge aus genau ihrem erreichbaren
+ * Teil. Andere, etwa unvollständige Entwürfe auf derselben Fläche, beeinflussen die
+ * Reihenfolge damit nicht (Codex-Nachprüfung PR #98). `undefined`: monoton oder noch offen.
+ */
+function checkRoot(diagram: DiagramDocument, branchOf: ReadonlyMap<string, NodeId>, rootId: NodeId, maxNodes: number): BddMonotonicity | undefined {
+  const reachable = new Set<string>()
+  const firstSeen: ComponentId[] = []
+  const stack: NodeId[] = [rootId]
+  while (stack.length) {
+    const id = stack.pop()!
+    if (reachable.has(id)) continue
+    reachable.add(id)
+    const node = diagram.nodes[id]
+    if (!node) return undefined
+    if (node.kind !== BDD_NODE) continue
+    const low = branchOf.get(`${id}:low`), high = branchOf.get(`${id}:high`)
+    // Noch offen: nicht prüfen, bis die letzte Verbindung gezogen ist.
+    if (!node.componentRef || low === undefined || high === undefined) return undefined
+    if (!firstSeen.includes(node.componentRef)) firstSeen.push(node.componentRef)
+    stack.push(high, low)
+  }
+  const ownBranches = new Map([...branchOf].filter(([key]) => reachable.has(key.slice(0, key.lastIndexOf(':')))))
+  const components = drawnOrder(diagram, ownBranches, firstSeen)
+  const index = new Map(components.map((component, i) => [component, i]))
+  const manager = new Robdd(maxNodes)
+  const compiled = new Map<string, Ref | null>()
+  /** ROBDD der Funktion ab `id`, oder `null` bei einem Kreis aus einer importierten Datei. */
+  const compile = (id: NodeId): Ref | null => {
+    if (compiled.has(id)) return compiled.get(id)!
+    compiled.set(id, null)
+    const node = diagram.nodes[id]!
+    let result: Ref | null
+    if (node.kind === BDD_ZERO) result = 0
+    else if (node.kind === BDD_ONE) result = 1
+    else {
+      const l = compile(branchOf.get(`${id}:low`)!), h = compile(branchOf.get(`${id}:high`)!)
+      result = l === null || h === null ? null : manager.ite(manager.mk(index.get(node.componentRef!)!, 0, 1), h, l)
+    }
+    compiled.set(id, result)
+    return result
+  }
+  const root = compile(rootId)
+  if (root === null) return undefined
+  const violation = manager.violation(root)
+  return violation ? { kind: 'violation', component: components[violation.variable]! } : undefined
 }
 
 export const BDD_TOO_LARGE_MESSAGE = 'Das BDD ist zu groß, um zu prüfen, ob es monoton ist (keine Negation enthält). ' +

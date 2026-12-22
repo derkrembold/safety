@@ -166,3 +166,19 @@ genommen.
 Test: Codex' Beispiel ist monoton, sowohl mit dem Standardlimit als auch mit einem Limit von
 94 Knoten. Das ist die Zeichnung plus ein Hilfsknoten je Komponente. Mit dem vorherigen Stand
 schlägt der Test fehl. 474 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.
+
+## Nachtrag: dritte Codex-Nachprüfung von PR #98
+
+**[P2] Ein getrennter, unvollständiger Entwurf beeinflusste die Prüfung.** Die
+Variablenreihenfolge wurde aus allen Verbindungen der Fläche bestimmt, auch aus
+unvollständigen Teilen, die selbst nicht geprüft werden. Codex fügte zum 57-Knoten-Beispiel
+eine offene Kette `R18 → … → R1 → L1` hinzu. Deren widersprüchliche Reihenfolge trieb das
+unveränderte, vollständige BDD über das Limit, und der Reiter blieb gesperrt.
+
+Jetzt wird jede Wurzel für sich geprüft (`checkRoot()`), mit eigener Variablenreihenfolge
+und eigenem ROBDD aus genau ihrem erreichbaren Teil. Ist in diesem Teil ein Ausgang offen,
+wird die Wurzel übersprungen, bevor die Reihenfolge bestimmt wird.
+
+Test: Codex' Beispiel mit der offenen Kette ist weiterhin monoton, auch mit einem Limit von
+94 Knoten. Mit dem vorherigen Stand schlägt der Test fehl. 474 Tests in 44 Dateien
+bestanden, Build und Oxlint erfolgreich.

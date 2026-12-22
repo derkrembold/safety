@@ -306,6 +306,17 @@ describe('bddMonotonicityViolation (Codex-Review PR #98)', () => {
     expect(bddMonotonicity(diagram)).toEqual({ kind: 'monotone' })
     // Höchstens so groß wie die Zeichnung plus ein Hilfsknoten je Komponente.
     expect(bddMonotonicity(diagram, 2 + 55 + 37)).toEqual({ kind: 'monotone' })
+    // Ein getrennter, unvollständiger Entwurf mit denselben Komponenten in umgekehrter
+    // Reihenfolge darf die Prüfung nicht beeinflussen (zweite Codex-Nachprüfung).
+    let withDraft = diagram
+    const chain = [...Array.from({ length: 18 }, (_, i) => 'b' + pad(17 - i)), 'a00']
+    chain.forEach((component, i) => {
+      withDraft = addNode(withDraft, { id: n('d' + i), kind: BDD_NODE, componentRef: c(component) }, { x: 0, y: 0 })
+    })
+    for (let i = 0; i + 1 < chain.length; i++) {
+      withDraft = addEdge(withDraft, { id: asEdgeId('d' + i), from: n('d' + i), to: n('d' + (i + 1)), fromPort: 'low' })
+    }
+    expect(bddMonotonicity(withDraft, 2 + 55 + 37)).toEqual({ kind: 'monotone' })
   })
 
   it('meldet einen Abbruch am Limit als eigenes Ergebnis, nicht als bestanden', () => {
