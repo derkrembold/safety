@@ -177,3 +177,32 @@ describe('Linienführung im Zuverlässigkeitsdiagramm (#94)', () => {
     expect(edgeCurve({ x: 400, y: 0 }, { x: 0, y: 90 }, everywhere).lead).toBeUndefined()
   })
 })
+
+describe('Schnittprüfung ohne Abtastung (Codex-Review PR #97)', () => {
+  it('stimmt mit einer sehr dichten Abtastung überein, für 5000 zufällige Verbindungen und Blöcke', () => {
+    let state = 7
+    const random = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 }
+    const hit = (curve: ReturnType<typeof edgeCurve>, r: { x: number; y: number; w: number; h: number }) =>
+      sampleEdge(curve, 4000).some(p => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h)
+    for (let i = 0; i < 5000; i++) {
+      const from = { x: random() * 400, y: random() * 400 }
+      const to = { x: from.x + 140 + random() * 600, y: random() * 400 }
+      const r = { x: from.x + random() * (to.x - from.x), y: random() * 450 - 25, w: RBD_BLOCK_WIDTH, h: RBD_BLOCK_HEIGHT }
+      const blocker = { x: (from.x + to.x) / 2 - 72, y: (from.y + to.y) / 2 - 26, w: RBD_BLOCK_WIDTH, h: RBD_BLOCK_HEIGHT }
+      for (const curve of [edgeCurve(from, to), edgeCurve(from, to, [blocker])]) {
+        const shrunk = { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 }
+        const grown = { x: r.x - 1, y: r.y - 1, w: r.w + 2, h: r.h + 2 }
+        // Eindeutige Fälle (mehr als 1 px vom Rand) müssen übereinstimmen.
+        if (hit(curve, shrunk)) expect(crosses(curve, [r], 0)).toBe(true)
+        if (!hit(curve, grown)) expect(crosses(curve, [r], 0)).toBe(false)
+      }
+    }
+  })
+
+  it('braucht für sehr lange Verbindungen nicht länger als für kurze', () => {
+    const blocks = Array.from({ length: 200 }, (_, i) => ({ x: 200 + i * 300, y: 300, w: RBD_BLOCK_WIDTH, h: RBD_BLOCK_HEIGHT }))
+    const started = performance.now()
+    for (let i = 0; i < 200; i++) crosses(edgeCurve({ x: 0, y: 0 }, { x: 1_000_000, y: 600 }), blocks)
+    expect(performance.now() - started).toBeLessThan(200)
+  })
+})

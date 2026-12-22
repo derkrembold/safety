@@ -49,18 +49,50 @@ export function edgeCurve(from: Point, to: Point, obstacles: readonly Rect[] | (
 
 /**
  * Whether a connection comes closer than `margin` to the inside of any of the rectangles.
- * Sampled about every 2 px, so a curve grazing a corner is caught as well.
+ *
+ * Exact and without sampling (Codex review PR #97: sampling every few pixels made the
+ * editor slow on large diagrams). Every curve `edgeCurve` builds has control points whose
+ * x and y never turn back, so x and y both change monotonically along it. Over the stretch
+ * of curve above a rectangle's width, the height therefore covers exactly the interval
+ * between its two ends, which is compared with the rectangle's height.
  */
 export function crosses(curve: EdgeCurve, rects: readonly Rect[], margin = 4): boolean {
   const { box, position } = edgeBounds(curve)
-  const near = rects.filter(r => r.x - margin < position.x + box.w && r.x + r.w + margin > position.x &&
-    r.y - margin < position.y + box.h && r.y + r.h + margin > position.y)
-  if (!near.length) return false
-  const all = curve.lead ? [curve.lead, ...curve.points] : curve.points
-  const length = all.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - all[i]!.x, p.y - all[i]!.y), 0)
-  const points = sampleEdge(curve, Math.max(16, Math.ceil(length / 2)))
-  return near.some(r => points.some(p =>
-    p.x > r.x - margin && p.x < r.x + r.w + margin && p.y > r.y - margin && p.y < r.y + r.h + margin))
+  return rects.some(r => r.x - margin < position.x + box.w && r.x + r.w + margin > position.x &&
+    r.y - margin < position.y + box.h && r.y + r.h + margin > position.y &&
+    crossesRect(curve, { x: r.x - margin, y: r.y - margin, w: r.w + 2 * margin, h: r.h + 2 * margin }))
+}
+
+const monotone = (a: number, b: number, c: number, d: number) => (a <= b && b <= c && c <= d) || (a >= b && b >= c && c >= d)
+
+function crossesRect({ lead, points }: EdgeCurve, r: Rect): boolean {
+  const [p0, p1, p2, p3] = points
+  const left = r.x, right = r.x + r.w, top = r.y, bottom = r.y + r.h
+  if (lead && lead.y > top && lead.y < bottom &&
+    Math.min(lead.x, p0.x) < right && Math.max(lead.x, p0.x) > left) return true
+  const at = (t: number, a: number, b: number, c: number, d: number) => {
+    const u = 1 - t
+    return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+  }
+  const x = (t: number) => at(t, p0.x, p1.x, p2.x, p3.x)
+  const y = (t: number) => at(t, p0.y, p1.y, p2.y, p3.y)
+  if (!(p0.x <= p1.x && p1.x <= p2.x && p2.x <= p3.x) || !monotone(p0.y, p1.y, p2.y, p3.y)) {
+    // Not produced by edgeCurve for forward connections; checked point by point instead.
+    for (let i = 0; i <= 256; i++) {
+      const px = x(i / 256), py = y(i / 256)
+      if (px > left && px < right && py > top && py < bottom) return true
+    }
+    return false
+  }
+  if (p3.x <= left || p0.x >= right) return false
+  /** Parameter where the curve reaches the given x (x grows with t). */
+  const tAt = (target: number) => {
+    let lo = 0, hi = 1
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (x(mid) < target) lo = mid; else hi = mid }
+    return (lo + hi) / 2
+  }
+  const ya = y(p0.x >= left ? 0 : tAt(left)), yb = y(p3.x <= right ? 1 : tAt(right))
+  return Math.max(ya, yb) > top && Math.min(ya, yb) < bottom
 }
 
 export function edgePath({ lead, points: [p0, p1, p2, p3] }: EdgeCurve, dx = 0, dy = 0): string {

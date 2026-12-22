@@ -108,3 +108,34 @@ Geometrietests fehl, darunter der Codex-Fall. Ohne Hindernisse im Editor schläg
 Oberflächentest zur Umleitung fehl. 444 Tests in 42 Dateien bestanden, Build und Oxlint
 erfolgreich.
 
+## Nachtrag: Codex-Nachprüfung von PR #97 (Geschwindigkeit)
+
+**[P2] Die Schnittprüfung bremste den Editor.** Sie tastete jede lange Verbindung etwa
+alle 2 px ab, und der Editor berechnet bei jedem Zeichnen und jeder Ziehbewegung alle
+Verbindungen neu. Codex maß mit `ODER(UND(ODER(X, Y), A1 … An), UND(B1 … Bn))` bei 4970
+Verbindungen rund 1,4 s allein für die Linien.
+
+Jetzt rechnet `crosses()` exakt statt abzutasten. Die von `edgeCurve()` erzeugten Kurven
+haben Kontrollpunkte, deren x- und y-Werte nie umkehren, also ändern sich x und y entlang
+der Kurve nur in eine Richtung. Für jeden Block in der Nähe wird der Kurvenabschnitt über
+seiner Breite bestimmt (Bisektion). Dessen Höhenbereich liegt genau zwischen den beiden
+Endpunkten und wird mit der Höhe des Blocks verglichen. Der Aufwand hängt damit nicht mehr
+von der Länge der Kurve ab.
+
+Messung mit Codex' Struktur, nur die Linienberechnung:
+
+| n | Verbindungen | vorher | nachher |
+|---|---|---|---|
+| 40 | 1722 | 238 ms | 36 ms |
+| 69 | 4970 | 1449 ms | 94 ms |
+
+Neue Tests:
+
+- Die exakte Prüfung stimmt für 5000 zufällige Verbindungen, sowohl S-Kurven als auch
+  Umleitungen, und zufällige Blöcke mit einer Abtastung mit 4000 Punkten überein. Ausgenommen
+  sind Fälle, in denen die Kurve näher als 1 px am Blockrand vorbeiläuft.
+- 200 Prüfungen sehr langer Verbindungen (1 000 000 px) gegen 200 Blöcke bleiben unter
+  200 ms. Mit der vorherigen Abtastung dauerte das 190 s.
+
+446 Tests in 42 Dateien bestanden, Build und Oxlint erfolgreich.
+
