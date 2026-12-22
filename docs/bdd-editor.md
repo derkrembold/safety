@@ -148,3 +148,21 @@ Tests:
 Revert-Probe: Mit sortierter Reihenfolge und pauschalem Bestehen schlagen alle drei Tests
 fehl. 473 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.
 
+
+## Nachtrag: zweite Codex-Nachprüfung von PR #98
+
+**[P2] Die Reihenfolge nach erstem Erreichen konnte ein geordnetes BDD vergrößern.** Codex'
+Beispiel hat 57 Knoten. Von X führt „funktioniert“ zu A = ∧ Lᵢ, „ausgefallen“ zu
+B = ∧ (Lᵢ ∨ Rᵢ). Die Funktion ist monoton, und auf jedem Pfad gilt dieselbe Reihenfolge
+`X, L1, R1, L2, …`. Der Pfad zu A überspringt nur die Rᵢ. Die Tiefensuche stellte trotzdem
+alle Lᵢ vor alle Rᵢ. Das Limit wurde erreicht, und der Reiter blieb gesperrt.
+
+Jetzt sortiert `drawnOrder()` die Komponenten topologisch. Steht auf einer Verbindung
+Komponente a über Komponente b, kommt a vor b. Gleichrangige Komponenten folgen der
+Reihenfolge des ersten Erreichens. Widerspricht sich die Zeichnung, weil die Reihenfolge auf
+verschiedenen Pfaden unterschiedlich ist, wird für den Rest die früheste offene Komponente
+genommen.
+
+Test: Codex' Beispiel ist monoton, sowohl mit dem Standardlimit als auch mit einem Limit von
+94 Knoten. Das ist die Zeichnung plus ein Hilfsknoten je Komponente. Mit dem vorherigen Stand
+schlägt der Test fehl. 474 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.

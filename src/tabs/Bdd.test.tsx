@@ -291,6 +291,23 @@ describe('bddMonotonicityViolation (Codex-Review PR #98)', () => {
     expect(bddMonotonicityViolation(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)), 2 * 37 + 2)).toBe('X')
   })
 
+  it('bewahrt eine gezeichnete Ordnung, auch wenn ein Pfad Komponenten überspringt (Codex-Nachprüfung)', () => {
+    // X: funktioniert → A = ∧ Lᵢ (überspringt alle Rᵢ), ausgefallen → B = ∧ (Lᵢ ∨ Rᵢ). A ⇒ B, also monoton.
+    const nodes: [string, string, string?][] = [['x', BDD_NODE, 'X'], ...ends]
+    const edges: [string, 'low' | 'high', string][] = [['x', 'low', 'A0'], ['x', 'high', 'L0']]
+    for (let i = 0; i < 18; i++) {
+      const nextA = i + 1 < 18 ? 'A' + (i + 1) : 'o', nextB = i + 1 < 18 ? 'L' + (i + 1) : 'o'
+      nodes.push(['A' + i, BDD_NODE, 'a' + pad(i)], ['L' + i, BDD_NODE, 'a' + pad(i)], ['R' + i, BDD_NODE, 'b' + pad(i)])
+      edges.push(['A' + i, 'low', 'z'], ['A' + i, 'high', nextA],
+        ['L' + i, 'low', 'R' + i], ['L' + i, 'high', nextB], ['R' + i, 'low', 'z'], ['R' + i, 'high', nextB])
+    }
+    const diagram = bdd(nodes, edges)
+    expect(Object.keys(diagram.nodes)).toHaveLength(57)
+    expect(bddMonotonicity(diagram)).toEqual({ kind: 'monotone' })
+    // Höchstens so groß wie die Zeichnung plus ein Hilfsknoten je Komponente.
+    expect(bddMonotonicity(diagram, 2 + 55 + 37)).toEqual({ kind: 'monotone' })
+  })
+
   it('meldet einen Abbruch am Limit als eigenes Ergebnis, nicht als bestanden', () => {
     expect(bddMonotonicity(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)), 10)).toEqual({ kind: 'tooLarge' })
   })

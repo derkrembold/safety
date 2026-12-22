@@ -145,14 +145,44 @@ export type BddMonotonicity =
   | { readonly kind: 'tooLarge' }
 
 /**
+ * Reihenfolge der Komponenten, wie sie gezeichnet sind: Steht auf einer Verbindung Komponente
+ * a über Komponente b, kommt a vor b. Ist das widerspruchsfrei (auf allen Pfaden dieselbe
+ * Reihenfolge), ergibt eine topologische Sortierung genau diese Ordnung, auch wenn einzelne
+ * Pfade Komponenten überspringen (Codex-Nachprüfung PR #98: eine reine Tiefensuche stellte
+ * dann alle Komponenten des „funktioniert“-Pfads nach vorn). Gleichrangige Komponenten und
+ * der Rest bei Widersprüchen folgen der Reihenfolge des ersten Erreichens (`firstSeen`).
+ */
+function drawnOrder(diagram: DiagramDocument, branchOf: ReadonlyMap<string, NodeId>, firstSeen: readonly ComponentId[]): ComponentId[] {
+  const after = new Map<ComponentId, Set<ComponentId>>(firstSeen.map(component => [component, new Set()]))
+  for (const [key, to] of branchOf) {
+    const from = diagram.nodes[key.slice(0, key.lastIndexOf(':'))]?.componentRef
+    const next = diagram.nodes[to]
+    const target = next?.kind === BDD_NODE ? next.componentRef : undefined
+    if (from && target && from !== target && after.has(from) && after.has(target)) after.get(from)!.add(target)
+  }
+  const indegree = new Map(firstSeen.map(component => [component, 0]))
+  for (const targets of after.values()) for (const target of targets) indegree.set(target, indegree.get(target)! + 1)
+  const order: ComponentId[] = []
+  const placed = new Set<ComponentId>()
+  while (order.length < firstSeen.length) {
+    const ready = firstSeen.filter(component => !placed.has(component) && indegree.get(component) === 0)
+    // Widerspruch (Kreis in der Reihenfolge): die früheste noch offene Komponente nehmen.
+    const pick = ready[0] ?? firstSeen.find(component => !placed.has(component))!
+    order.push(pick)
+    placed.add(pick)
+    for (const target of after.get(pick)!) indegree.set(target, indegree.get(target)! - 1)
+  }
+  return order
+}
+
+/**
  * Prüft jede vollständig verbundene Wurzel. Unvollständige Teile werden nicht geprüft; sie
  * werden es, sobald ihre letzte Verbindung gezogen wird.
  *
- * Variablenreihenfolge: wie gezeichnet, also in der Reihenfolge, in der die Komponenten von
- * den Wurzeln aus zuerst erreicht werden. Für ein geordnet gezeichnetes BDD bleibt das ROBDD
- * dadurch höchstens so groß wie die Zeichnung (Codex-Nachprüfung PR #98: mit nach Identität
- * sortierten Komponenten konnten schon 39 gezeichnete Knoten das Limit sprengen). Ein Abbruch
- * am Limit ist ein eigenes Ergebnis, kein Bestehen.
+ * Variablenreihenfolge: wie gezeichnet (`drawnOrder`). Für ein geordnet gezeichnetes BDD
+ * bleibt das ROBDD dadurch höchstens so groß wie die Zeichnung (Codex-Nachprüfung PR #98:
+ * mit nach Identität sortierten Komponenten konnten schon 39 gezeichnete Knoten das Limit
+ * sprengen). Ein Abbruch am Limit ist ein eigenes Ergebnis, kein Bestehen.
  */
 export function bddMonotonicity(diagram: DiagramDocument, maxNodes = 100_000): BddMonotonicity {
   const branchOf = new Map<string, NodeId>()
@@ -178,7 +208,8 @@ export function bddMonotonicity(diagram: DiagramDocument, maxNodes = 100_000): B
       if (next !== undefined) stack.push(next)
     }
   }
-  const components = [...index.keys()]
+  const components = drawnOrder(diagram, branchOf, [...index.keys()])
+  components.forEach((component, i) => index.set(component, i))
   const manager = new Robdd(maxNodes)
   const compiled = new Map<string, Ref | null>()
   /** ROBDD der Funktion ab `id`, oder `null`, wenn dort noch etwas offen ist. */
