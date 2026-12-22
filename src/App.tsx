@@ -15,7 +15,7 @@ import { CommandPalette } from './shell/CommandPalette'
 import { ShortcutsOverview } from './shell/ShortcutsOverview'
 import type { Command } from './shell/commands'
 import { emptyDiagram, type DiagramDocument } from './core/diagram'
-import { bddMonotonicityMessage, bddMonotonicityViolation } from './core/bdd/editor'
+import { BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage } from './core/bdd/editor'
 import { leaveRbd } from './sync/rbdToFaultTree'
 import { leaveFaultTree } from './sync/faultTreeToRbd'
 
@@ -69,9 +69,12 @@ function App() {
     if (activeTab === 'bdd') {
       // Kein NOT im BDD: ein importiertes, nicht monotones BDD lässt sich nicht verlassen
       // (Codex-Review PR #98). Im Editor verhindert das schon das Verbinden.
-      const violation = bddMonotonicityViolation(project.diagrams.bdd ?? emptyDiagram())
-      if (violation) {
-        const message = bddMonotonicityMessage(project.components[violation]?.name ?? violation)
+      const check = bddMonotonicity(project.diagrams.bdd ?? emptyDiagram())
+      if (check.kind !== 'monotone') {
+        // Auch ein Abbruch am Limit sperrt: ungeprüft gilt nicht als bestanden (Codex-Nachprüfung PR #98).
+        const message = check.kind === 'violation'
+          ? bddMonotonicityMessage(project.components[check.component]?.name ?? check.component)
+          : BDD_TOO_LARGE_MESSAGE
         setSwitchMessage(`Reiterwechsel nicht möglich. ${message}`)
         appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message } })
         return

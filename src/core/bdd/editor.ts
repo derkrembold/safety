@@ -68,6 +68,8 @@ export function bddConnectError(diagram: DiagramDocument, from: NodeId, branch: 
 type Ref = number // 0 und 1 sind die Endknoten, ab 2 Entscheidungen
 interface Decision { readonly variable: number; readonly low: Ref; readonly high: Ref }
 
+class TooLarge extends Error {}
+
 class Robdd {
   readonly nodes: (Decision | undefined)[] = [undefined, undefined]
   private readonly unique = new Map<string, Ref>()
@@ -79,7 +81,7 @@ class Robdd {
     const key = `${variable},${low},${high}`
     let ref = this.unique.get(key)
     if (ref === undefined) {
-      if (this.nodes.length >= this.limit) throw new Error('BDD zu groß für die Monotonieprüfung')
+      if (this.nodes.length >= this.limit) throw new TooLarge()
       ref = this.nodes.length
       this.nodes.push({ variable, low, high })
       this.unique.set(key, ref)
@@ -136,13 +138,23 @@ class Robdd {
   }
 }
 
+export type BddMonotonicity =
+  | { readonly kind: 'monotone' }
+  | { readonly kind: 'violation'; readonly component: ComponentId }
+  /** Die Prüfung brauchte mehr als `maxNodes` ROBDD-Knoten und wurde abgebrochen. */
+  | { readonly kind: 'tooLarge' }
+
 /**
- * Die Komponente, an der die Funktion einer vollständig verbundenen Wurzel nicht monoton
- * ist, oder `undefined`. Unvollständige Teile werden nicht geprüft; sie werden es, sobald
- * ihre letzte Verbindung gezogen wird. Ein BDD, das zu groß für die Prüfung ist, gilt
- * nicht als Verstoß.
+ * Prüft jede vollständig verbundene Wurzel. Unvollständige Teile werden nicht geprüft; sie
+ * werden es, sobald ihre letzte Verbindung gezogen wird.
+ *
+ * Variablenreihenfolge: wie gezeichnet, also in der Reihenfolge, in der die Komponenten von
+ * den Wurzeln aus zuerst erreicht werden. Für ein geordnet gezeichnetes BDD bleibt das ROBDD
+ * dadurch höchstens so groß wie die Zeichnung (Codex-Nachprüfung PR #98: mit nach Identität
+ * sortierten Komponenten konnten schon 39 gezeichnete Knoten das Limit sprengen). Ein Abbruch
+ * am Limit ist ein eigenes Ergebnis, kein Bestehen.
  */
-export function bddMonotonicityViolation(diagram: DiagramDocument, maxNodes = 100_000): ComponentId | undefined {
+export function bddMonotonicity(diagram: DiagramDocument, maxNodes = 100_000): BddMonotonicity {
   const branchOf = new Map<string, NodeId>()
   const hasParent = new Set<string>()
   for (const edge of diagram.edges) {
@@ -150,9 +162,23 @@ export function bddMonotonicityViolation(diagram: DiagramDocument, maxNodes = 10
     branchOf.set(`${edge.from}:${edge.fromPort}`, edge.to)
     hasParent.add(edge.to)
   }
-  const components = [...new Set(Object.values(diagram.nodes).flatMap(node =>
-    node.kind === BDD_NODE && node.componentRef ? [node.componentRef] : []))].sort()
-  const index = new Map(components.map((id, i) => [id, i]))
+  const roots = Object.values(diagram.nodes).filter(node => node.kind === BDD_NODE && !hasParent.has(node.id))
+  const index = new Map<ComponentId, number>()
+  const visited = new Set<string>()
+  const stack = roots.map(node => node.id).reverse()
+  while (stack.length) {
+    const id = stack.pop()!
+    if (visited.has(id)) continue
+    visited.add(id)
+    const node = diagram.nodes[id]
+    if (!node) continue
+    if (node.kind === BDD_NODE && node.componentRef && !index.has(node.componentRef)) index.set(node.componentRef, index.size)
+    for (const branch of ['high', 'low']) {
+      const next = branchOf.get(`${id}:${branch}`)
+      if (next !== undefined) stack.push(next)
+    }
+  }
+  const components = [...index.keys()]
   const manager = new Robdd(maxNodes)
   const compiled = new Map<string, Ref | null>()
   /** ROBDD der Funktion ab `id`, oder `null`, wenn dort noch etwas offen ist. */
@@ -173,18 +199,21 @@ export function bddMonotonicityViolation(diagram: DiagramDocument, maxNodes = 10
     return result
   }
   try {
-    for (const node of Object.values(diagram.nodes)) {
-      if (node.kind !== BDD_NODE || hasParent.has(node.id)) continue
+    for (const node of roots) {
       const root = compile(node.id)
       if (root === null) continue
       const violation = manager.violation(root)
-      if (violation) return components[violation.variable]
+      if (violation) return { kind: 'violation', component: components[violation.variable]! }
     }
-  } catch {
-    return undefined
+  } catch (error) {
+    if (error instanceof TooLarge) return { kind: 'tooLarge' }
+    throw error
   }
-  return undefined
+  return { kind: 'monotone' }
 }
+
+export const BDD_TOO_LARGE_MESSAGE = 'Das BDD ist zu groß, um zu prüfen, ob es monoton ist (keine Negation enthält). ' +
+  'Ordne die Komponenten auf allen Pfaden in derselben Reihenfolge an oder verkleinere das BDD.'
 
 export function bddMonotonicityMessage(component: string): string {
   return `Das BDD wäre nicht monoton: Bei „${component}“ würde ein Ausfall das System wieder funktionieren lassen. ` +

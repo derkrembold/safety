@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
-import { BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddMonotonicityViolation } from '../core/bdd/editor'
+import { BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddMonotonicity } from '../core/bdd/editor'
+import type { DiagramDocument } from '../core/diagram'
+
+/** Komponente des Verstoßes, 'TOO_LARGE' bei Abbruch, sonst `undefined`. */
+function bddMonotonicityViolation(diagram: DiagramDocument, maxNodes?: number) {
+  const result = bddMonotonicity(diagram, maxNodes)
+  return result.kind === 'violation' ? result.component : result.kind === 'tooLarge' ? 'TOO_LARGE' : undefined
+}
 import { addEdge, addNode, emptyDiagram } from '../core/diagram'
 import { asEdgeId, asNodeId } from '../core/ids'
 
@@ -260,6 +267,34 @@ describe('bddMonotonicityViolation (Codex-Review PR #98)', () => {
     expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ['a2', BDD_NODE, 'A'], ...ends],
       [['a', 'low', 'z'], ['a', 'high', 'a2'], ['a2', 'low', 'o'], ['a2', 'high', 'z']]))).toBeUndefined()
   })
+  /** Codex-Fall: ¬X ∨ ∧ᵢ(Lᵢ ∨ Rᵢ), geordnet gezeichnet, 39 Knoten. */
+  function codexCase(pairs: number, id: (side: 'L' | 'R', i: number) => string) {
+    const nodes: [string, string, string?][] = [['x', BDD_NODE, 'X'], ...ends]
+    const edges: [string, 'low' | 'high', string][] = [['x', 'low', 'o'], ['x', 'high', 'L0']]
+    for (let i = 0; i < pairs; i++) {
+      const next = i + 1 < pairs ? 'L' + (i + 1) : 'o'
+      nodes.push(['L' + i, BDD_NODE, id('L', i)], ['R' + i, BDD_NODE, id('R', i)])
+      edges.push(['L' + i, 'low', 'R' + i], ['L' + i, 'high', next], ['R' + i, 'low', 'z'], ['R' + i, 'high', next])
+    }
+    return bdd(nodes, edges)
+  }
+  const pad = (i: number) => String(i).padStart(2, '0')
+
+  it('findet die Negation an X unabhängig davon, wie die Komponenten-IDs sortieren (Codex-Nachprüfung)', () => {
+    expect(bddMonotonicityViolation(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)))).toBe('X')
+    expect(bddMonotonicityViolation(codexCase(18, (side, i) => 'p' + pad(i) + side))).toBe('X')
+  })
+
+  it('bleibt für ein geordnet gezeichnetes BDD so klein wie die Zeichnung', () => {
+    // 37 Entscheidungen; dazu kommt je Komponente ein Hilfsknoten für die Variable selbst.
+    // Mit der Reihenfolge nach Identität waren es über 100 000.
+    expect(bddMonotonicityViolation(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)), 2 * 37 + 2)).toBe('X')
+  })
+
+  it('meldet einen Abbruch am Limit als eigenes Ergebnis, nicht als bestanden', () => {
+    expect(bddMonotonicity(codexCase(18, (side, i) => (side === 'L' ? 'a' : 'b') + pad(i)), 10)).toEqual({ kind: 'tooLarge' })
+  })
+
   it('unvollständige Teile werden nicht geprüft', () => {
     expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ...ends], [['a', 'low', 'o']]))).toBeUndefined()
   })

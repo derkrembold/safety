@@ -4,7 +4,7 @@ import { newComponentId, newEdgeId, newNodeId, type ComponentId, type NodeId } f
 import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project, type ProjectParameters } from '../core/project'
 import { getComponent } from '../core/registry'
 import {
-  BDD_BRANCH_LABEL, BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddMonotonicityMessage, bddMonotonicityViolation, bddEdgePoints, bddInput, bddOutput, bddSizeOf,
+  BDD_BRANCH_LABEL, BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage, bddEdgePoints, bddInput, bddOutput, bddSizeOf,
   isBddTerminal, type BddBranch,
 } from '../core/bdd/editor'
 import { appLogger } from '../debug/appLogger'
@@ -158,14 +158,16 @@ export function BddTab({ project, onChange, onParametersSave }: {
     const next = addEdge(diagram, edge)
     // Kein NOT: eine Verbindung, die eine vollständige Wurzel nicht monoton macht, wird
     // abgelehnt (Codex-Review PR #98).
-    const violation = bddMonotonicityViolation(next)
-    if (violation) {
-      setMessage(bddMonotonicityMessage(project.components[violation]?.name ?? violation))
+    const check = bddMonotonicity(next)
+    if (check.kind === 'violation') {
+      setMessage(bddMonotonicityMessage(project.components[check.component]?.name ?? check.component))
       return
     }
+    // Zu groß zum Prüfen: weiterzeichnen ist möglich, verlassen erst nach einer Prüfung.
+    if (check.kind === 'tooLarge') setMessage(BDD_TOO_LARGE_MESSAGE + ' Der Reiter lässt sich so nicht verlassen.')
     save(next)
     select(edge.id)
-    setMessage('')
+    if (check.kind === 'monotone') setMessage('')
     logBdd('bdd-connected', [from, to], { from, to, branch })
   }
   function toCanvas(clientX: number, clientY: number): Point {

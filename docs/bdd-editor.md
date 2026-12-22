@@ -96,8 +96,8 @@ Die Prüfung greift an zwei Stellen, wie mit Derk besprochen:
 - **Beim Verlassen des Reiters:** Ein importiertes, nicht monotones BDD sperrt den
   Reiterwechsel mit derselben Meldung.
 
-Unvollständige Teile werden nicht geprüft. Ein BDD, das für die Prüfung zu groß ist
-(100 000 Knoten), gilt nicht als Verstoß.
+Unvollständige Teile werden nicht geprüft. Zum Abbruch am Limit siehe den folgenden
+Nachtrag.
 
 **[P2] Doppelklick verdeckt einen Knoten.** Die Position ergab sich aus der Anzahl der
 Knoten. Nach dem Löschen eines Knotens landete ein neuer genau auf einem vorhandenen. Jetzt
@@ -117,3 +117,34 @@ Neue Tests:
 
 Revert-Probe: Mit dem vorherigen Stand von Editor und App schlagen 4 der Oberflächentests
 fehl. 470 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.
+
+## Nachtrag: Codex-Nachprüfung von PR #98
+
+**[P2] Ein Abbruch der Prüfung galt als bestanden.** Das Limit von 100 000 ROBDD-Knoten
+griff schon bei 39 gezeichneten Knoten. Codex' Beispiel war `¬X ∨ ∧ᵢ(Lᵢ ∨ Rᵢ)` mit 18 Paaren,
+bei dem alle L-IDs vor den R-IDs sortieren. Der Grund war die Variablenreihenfolge nach
+Komponenten-ID. Der Abbruch wurde dann pauschal wie „monoton“ behandelt.
+
+Zwei Änderungen:
+
+- **Reihenfolge wie gezeichnet:** Die Komponenten werden in der Reihenfolge geordnet, in der
+  sie von den Wurzeln aus zuerst erreicht werden. Ein geordnet gezeichnetes BDD wird damit
+  nicht größer als die Zeichnung. Hinzu kommt je Komponente ein Hilfsknoten. Codex' Beispiel
+  braucht jetzt höchstens 76 Knoten statt über 100 000, unabhängig von den IDs.
+- **Eigenes Ergebnis für den Abbruch:** `bddMonotonicity()` liefert `monotone`,
+  `violation` mit Komponente oder `tooLarge`.
+  - Beim Verbinden wird die Verbindung bei `tooLarge` angenommen, damit man weiterzeichnen
+    kann. Eine Meldung weist darauf hin, dass sich der Reiter so nicht verlassen lässt.
+  - Beim Verlassen sperrt `tooLarge` den Reiterwechsel. Die Meldung lautet: „Das BDD ist zu
+    groß, um zu prüfen, ob es monoton ist (keine Negation enthält). Ordne die Komponenten auf
+    allen Pfaden in derselben Reihenfolge an oder verkleinere das BDD.“
+
+Tests:
+
+- Codex' Fall mit beiden ID-Reihenfolgen meldet den Verstoß an X.
+- Derselbe Fall kommt mit höchstens 76 ROBDD-Knoten aus.
+- Bei zu kleinem Limit lautet das Ergebnis `tooLarge`, nicht „bestanden“.
+
+Revert-Probe: Mit sortierter Reihenfolge und pauschalem Bestehen schlagen alle drei Tests
+fehl. 473 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.
+
