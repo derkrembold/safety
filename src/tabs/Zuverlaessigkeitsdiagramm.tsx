@@ -7,6 +7,7 @@ import { findCycle } from '../core/validation'
 import { appLogger } from '../debug/appLogger'
 import { isRbdTerminal, RBD_END, RBD_START } from '../core/bdd'
 import { CANVAS_PADDING, canvasOrigin, canvasPoint, canvasSize, type CanvasItem } from '../fehlerbaum/geometry'
+import { edgeBounds, edgeCurve, edgePath, RBD_BLOCK_HEIGHT, RBD_BLOCK_WIDTH } from '../shared/rbdGeometry'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
 import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
@@ -27,36 +28,11 @@ const blockName = 'Block'
 /** Anfang/Ende (#88): wie ein Block dargestellt, aber ohne Komponente und Parameter. */
 const terminalName: Record<string, string> = { [RBD_START]: 'Anfang', [RBD_END]: 'Ende' }
 const paletteKinds = [RBD_START, blockKind, RBD_END]
-const width = 144
-const height = 52
+const width = RBD_BLOCK_WIDTH
+const height = RBD_BLOCK_HEIGHT
 const blockType = 'application/x-safety-block'
 
 type StubKind = 'in' | 'out'
-type Curve = [Point, Point, Point, Point]
-
-/** Kontrollpunkte einer Verbindungskurve, von einem Ausgang (rechts) zu einem Eingang (links). */
-function curve(from: Point, to: Point): Curve {
-  const bend = Math.max(28, Math.abs(to.x - from.x) / 2)
-  return [from, { x: from.x + bend, y: from.y }, { x: to.x - bend, y: to.y }, to]
-}
-
-function pathOf([p0, p1, p2, p3]: Curve, dx: number, dy: number): string {
-  const at = (p: Point) => `${p.x + dx} ${p.y + dy}`
-  return `M ${at(p0)} C ${at(p1)}, ${at(p2)}, ${at(p3)}`
-}
-
-/**
- * Eine Bézierkurve liegt immer innerhalb der konvexen Hülle ihrer Kontrollpunkte -- deren
- * Rechteck deckt die Kurve also sicher ab. Rückwärts laufende Verbindungen (Ziel links
- * der Quelle) schwingen sonst über beide Blöcke hinaus und würden abgeschnitten
- * (Codex-Review PR #81).
- */
-function curveBounds(points: Curve): CanvasItem {
-  const xs = points.map(p => p.x), ys = points.map(p => p.y)
-  const x = Math.min(...xs), y = Math.min(...ys)
-  return { box: { w: Math.max(...xs) - x, h: Math.max(...ys) - y }, position: { x, y } }
-}
-
 interface Pending {
   nodeId: NodeId
   stub: StubKind
@@ -116,14 +92,16 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const selectedComponent = selectedNode?.componentRef
     ? getComponent(project.components, selectedNode.componentRef)
     : undefined
+  const blocks = nodes.map(node => ({ id: node.id, ...position(node.id), w: width, h: height }))
   const edgeCurves = diagram.edges.flatMap(edge => {
     if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return []
     const a = position(edge.from), b = position(edge.to)
-    return [{ edge, points: curve({ x: a.x + width, y: a.y + height / 2 }, { x: b.x, y: b.y + height / 2 }) }]
+    const obstacles = () => blocks.filter(block => block.id !== edge.from && block.id !== edge.to)
+    return [{ edge, points: edgeCurve({ x: a.x + width, y: a.y + height / 2 }, { x: b.x, y: b.y + height / 2 }, obstacles) }]
   })
   const items: CanvasItem[] = [
     ...nodes.map((node) => ({ box: { w: width, h: height }, position: position(node.id) })),
-    ...edgeCurves.map(({ points }) => curveBounds(points)),
+    ...edgeCurves.map(({ points }) => edgeBounds(points)),
   ]
   /** Kleinste x/y über alle Blöcke -- Inhalt oberhalb/links von (0,0) verschiebt die
    * Zeichnung um denselben Betrag, um den die Fläche wächst (#56, dieselbe, im
@@ -451,7 +429,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
               onDragOver={event => event.preventDefault()} onDrop={drop}>
               <svg className="rbd-lines" aria-label="Transitionen">
                 {edgeCurves.map(({ edge, points }) => {
-                  const path = pathOf(points, dx, dy)
+                  const path = edgePath(points, dx, dy)
                   return <g key={edge.id} role="button" tabIndex={0} aria-label={`${name(edge.from)} nach ${name(edge.to)}`}
                     aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
@@ -465,7 +443,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
                     : { x: a.x, y: a.y + height / 2 }
                   const from = pending.stub === 'out' ? anchor : pending.pointer
                   const to = pending.stub === 'out' ? pending.pointer : anchor
-                  return <path className="rbd-line pending" d={pathOf(curve(from, to), dx, dy)} />
+                  return <path className="rbd-line pending" d={edgePath(edgeCurve(from, to), dx, dy)} />
                 })()}
               </svg>
               {nodes.map(node => {
