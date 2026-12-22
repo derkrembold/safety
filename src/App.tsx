@@ -235,7 +235,9 @@ function App() {
           <ZuverlaessigkeitsdiagrammTab key={importRevision} project={project} onChange={setProject}
             onParametersSave={saveParameters} />
         )}
-        {activeTab === 'bdd' && <BddTab />}
+        {activeTab === 'bdd' && (
+          <BddTab key={importRevision} project={project} onChange={setProject} onParametersSave={saveParameters} />
+        )}
       </main>
 
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
