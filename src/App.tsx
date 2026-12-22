@@ -14,7 +14,8 @@ import { DebugControls } from './debug/DebugControls'
 import { CommandPalette } from './shell/CommandPalette'
 import { ShortcutsOverview } from './shell/ShortcutsOverview'
 import type { Command } from './shell/commands'
-import type { DiagramDocument } from './core/diagram'
+import { emptyDiagram, type DiagramDocument } from './core/diagram'
+import { BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage } from './core/bdd/editor'
 import { leaveRbd } from './sync/rbdToFaultTree'
 import { leaveFaultTree } from './sync/faultTreeToRbd'
 
@@ -65,6 +66,20 @@ function App() {
   function selectTab(next: TabId) {
     if (next === activeTab) return
     let nextProject = project
+    if (activeTab === 'bdd') {
+      // Kein NOT im BDD: ein importiertes, nicht monotones BDD lässt sich nicht verlassen
+      // (Codex-Review PR #98). Im Editor verhindert das schon das Verbinden.
+      const check = bddMonotonicity(project.diagrams.bdd ?? emptyDiagram())
+      if (check.kind !== 'monotone') {
+        // Auch ein Abbruch am Limit sperrt: ungeprüft gilt nicht als bestanden (Codex-Nachprüfung PR #98).
+        const message = check.kind === 'violation'
+          ? bddMonotonicityMessage(project.components[check.component]?.name ?? check.component)
+          : BDD_TOO_LARGE_MESSAGE
+        setSwitchMessage(`Reiterwechsel nicht möglich. ${message}`)
+        appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message } })
+        return
+      }
+    }
     const leaving = activeTab === 'zuverlaessigkeitsdiagramm'
       ? { result: leaveRbd(project, enteredRbd.current), target: 'fehlerbaum' as const }
       : activeTab === 'fehlerbaum'
@@ -235,7 +250,9 @@ function App() {
           <ZuverlaessigkeitsdiagrammTab key={importRevision} project={project} onChange={setProject}
             onParametersSave={saveParameters} />
         )}
-        {activeTab === 'bdd' && <BddTab />}
+        {activeTab === 'bdd' && (
+          <BddTab key={importRevision} project={project} onChange={setProject} onParametersSave={saveParameters} />
+        )}
       </main>
 
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
