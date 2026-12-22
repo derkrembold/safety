@@ -92,10 +92,12 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   const selectedComponent = selectedNode?.componentRef
     ? getComponent(project.components, selectedNode.componentRef)
     : undefined
+  const blocks = nodes.map(node => ({ id: node.id, ...position(node.id), w: width, h: height }))
   const edgeCurves = diagram.edges.flatMap(edge => {
     if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) return []
     const a = position(edge.from), b = position(edge.to)
-    return [{ edge, points: edgeCurve({ x: a.x + width, y: a.y + height / 2 }, { x: b.x, y: b.y + height / 2 }) }]
+    const obstacles = () => blocks.filter(block => block.id !== edge.from && block.id !== edge.to)
+    return [{ edge, points: edgeCurve({ x: a.x + width, y: a.y + height / 2 }, { x: b.x, y: b.y + height / 2 }, obstacles) }]
   })
   const items: CanvasItem[] = [
     ...nodes.map((node) => ({ box: { w: width, h: height }, position: position(node.id) })),

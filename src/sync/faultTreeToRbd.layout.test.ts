@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { RBD_END, RBD_START } from '../core/bdd'
 import type { DiagramDocument, DiagramNode, Edge, Point } from '../core/diagram'
 import { asComponentId, asEdgeId, asNodeId } from '../core/ids'
-import { edgeBounds, edgeCurve, edgePath, RBD_BLOCK_HEIGHT, RBD_BLOCK_WIDTH, RBD_TURN, sampleEdge } from '../shared/rbdGeometry'
+import { crosses, edgeBounds, edgeCurve, edgePath, RBD_BLOCK_HEIGHT, RBD_BLOCK_WIDTH, RBD_TURN, sampleEdge } from '../shared/rbdGeometry'
 import { deriveRbd } from './faultTreeToRbd'
 
 /**
@@ -48,9 +48,10 @@ function crossings(rbd: DiagramDocument): string[] {
   const found: string[] = []
   for (const edge of rbd.edges) {
     const a = rectOf(rbd, edge.from), b = rectOf(rbd, edge.to)
-    const curve = edgeCurve({ x: a.x + a.w, y: a.y + a.h / 2 }, { x: b.x, y: b.y + b.h / 2 })
+    const obstacles = Object.keys(rbd.nodes).filter(id => id !== edge.from && id !== edge.to).map(id => rectOf(rbd, id))
+    const curve = edgeCurve({ x: a.x + a.w, y: a.y + a.h / 2 }, { x: b.x, y: b.y + b.h / 2 }, obstacles)
     const { box, position: corner } = edgeBounds(curve)
-    const points = sampleEdge(curve, 200)
+    const points = sampleEdge(curve, 400)
     for (const other of Object.keys(rbd.nodes)) {
       if (other === edge.from || other === edge.to) continue
       const r = rectOf(rbd, other)
@@ -137,23 +138,42 @@ describe('Anordnung des abgeleiteten Zuverlässigkeitsdiagramms (#94)', () => {
 })
 
 describe('Linienführung im Zuverlässigkeitsdiagramm (#94)', () => {
-  it('lässt kurze Verbindungen als S-Kurve wie bisher', () => {
+  const port = { from: { x: 144, y: 26 }, to: { x: 600, y: 206 } }
+
+  it('bleibt ohne Hindernis die S-Kurve wie bisher, auch bei langen Verbindungen', () => {
     expect(edgeCurve({ x: 0, y: 0 }, { x: 100, y: 90 })).toEqual({
       points: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 90 }, { x: 100, y: 90 }],
     })
     expect(edgePath(edgeCurve({ x: 0, y: 0 }, { x: 100, y: 90 }))).toBe('M 0 0 C 50 0, 50 90, 100 90')
+    expect(edgeCurve(port.from, port.to).lead).toBeUndefined()
   })
 
-  it('führt lange Verbindungen waagerecht und wechselt die Höhe erst kurz vor dem Ziel', () => {
-    const curve = edgeCurve({ x: 0, y: 0 }, { x: 400, y: 90 })
-    expect(curve.lead).toEqual({ x: 0, y: 0 })
-    expect(curve.points[0]).toEqual({ x: 400 - RBD_TURN, y: 0 })
-    expect(edgePath(curve)).toBe(`M 0 0 L ${400 - RBD_TURN} 0 C ${400 - RBD_TURN / 2} 0, ${400 - RBD_TURN / 2} 90, 400 90`)
-    expect(sampleEdge(curve).filter(p => p.x < 400 - RBD_TURN).every(p => p.y === 0)).toBe(true)
+  it('führt eine lange Verbindung waagerecht und biegt erst vor dem Ziel ab, wenn die S-Kurve einen Block schneidet', () => {
+    const blocker = { x: 300, y: 80, w: 144, h: 52 }
+    expect(crosses(edgeCurve(port.from, port.to), [blocker])).toBe(true)
+    const curve = edgeCurve(port.from, port.to, [blocker])
+    expect(curve.lead).toEqual(port.from)
+    expect(curve.points[0]).toEqual({ x: 600 - RBD_TURN, y: 26 })
+    expect(edgePath(curve)).toBe(`M 144 26 L ${600 - RBD_TURN} 26 C ${600 - RBD_TURN / 2} 26, ${600 - RBD_TURN / 2} 206, 600 206`)
+    expect(crosses(curve, [blocker])).toBe(false)
+  })
+
+  it('verdeckt keinen Block, an dem die bisherige S-Kurve vorbeiführte (Codex-Review PR #97)', () => {
+    // Quelle (0, 0), fremder Block (350, 0), Ziel (600, 180), jeweils linke obere Ecke.
+    const foreign = { x: 350, y: 0, w: 144, h: 52 }
+    const curve = edgeCurve(port.from, port.to, [foreign])
+    expect(curve.lead).toBeUndefined()
+    expect(crosses(curve, [foreign])).toBe(false)
+  })
+
+  it('bleibt bei der S-Kurve, wenn auch die Alternative einen Block schneidet', () => {
+    const both = [{ x: 300, y: 80, w: 144, h: 52 }, { x: 350, y: 0, w: 144, h: 52 }]
+    expect(edgeCurve(port.from, port.to, both).lead).toBeUndefined()
   })
 
   it('lässt waagerechte und rückwärts laufende Verbindungen unverändert', () => {
-    expect(edgeCurve({ x: 0, y: 40 }, { x: 400, y: 40 }).lead).toBeUndefined()
-    expect(edgeCurve({ x: 400, y: 0 }, { x: 0, y: 90 }).lead).toBeUndefined()
+    const everywhere = [{ x: -1000, y: -1000, w: 3000, h: 3000 }]
+    expect(edgeCurve({ x: 0, y: 40 }, { x: 400, y: 40 }, everywhere).lead).toBeUndefined()
+    expect(edgeCurve({ x: 400, y: 0 }, { x: 0, y: 90 }, everywhere).lead).toBeUndefined()
   })
 })

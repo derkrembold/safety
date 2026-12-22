@@ -38,18 +38,21 @@ Parallelstruktur:
 **Linienführung** (`edgeCurve()` in `src/shared/rbdGeometry.ts`, vom Editor und von der
 Ableitung gemeinsam verwendet):
 
-- Kurze Verbindungen (bis 128 px waagerecht), waagerechte und rückwärts laufende
-  Verbindungen bleiben S-Kurven wie bisher.
-- Lange Verbindungen laufen waagerecht in ihrer Zeile und wechseln die Höhe erst auf den
-  letzten 64 px vor dem Ziel.
+- Jede Verbindung ist zunächst die S-Kurve wie bisher.
+- Nur eine lange Verbindung (mehr als 128 px waagerecht, nicht waagerecht, nicht rückwärts),
+  deren S-Kurve einen fremden Block schneidet oder ihm auf 4 px nahekommt, wird umgeleitet.
+  Sie läuft dann waagerecht in ihrer Zeile und wechselt die Höhe erst auf den letzten
+  64 px vor dem Ziel. Das gilt aber nur, wenn diese Führung selbst frei ist.
 
-Das gilt auch für selbst gezeichnete Diagramme. Derk hat das ausdrücklich so entschieden
-(„Anordnung + Linienführung“).
+Das gilt auch für selbst gezeichnete Diagramme (Derks Entscheidung „Anordnung +
+Linienführung“). Weil die S-Kurve der Standard bleibt und nur ersetzt wird, wenn das
+Ergebnis besser ist, wird keine Zeichnung schlechter als vorher (Codex-Review PR #97).
 
-Warum dann nichts mehr schneidet: Innerhalb eines Teils steht rechts von einem seiner
+Warum in abgeleiteten Diagrammen nichts mehr schneidet: Innerhalb eines Teils steht rechts von einem seiner
 Ausgänge in derselben Zeile kein Block mehr, und alle Eingänge des nächsten Teils stehen in
 dessen erster Spalte. Die waagerechte Strecke läuft also durch leere Fläche, und die
-Höhenänderung liegt in der leeren Lücke vor dem Ziel.
+Höhenänderung liegt in der leeren Lücke vor dem Ziel. Ist die S-Kurve frei, bleibt sie,
+sonst wird diese immer freie Führung gewählt.
 
 ![Abgeleitetes Zuverlässigkeitsdiagramm für Derks Beispiel](rbd-layout-94.png)
 
@@ -79,3 +82,29 @@ für Derks Projekt und das Gegenbeispiel im Editor dargestellt und angesehen. Da
 stammt daraus, mit hellen Farben für die Dokumentation.
 
 `npm run build` (inklusive `tsc -b`) und Oxlint erfolgreich.
+
+## Nachtrag: Codex-Review von PR #97
+
+1. **Gespeicherte Ableitungen behalten die alte Anordnung.** Ein Zuverlässigkeitsdiagramm,
+   das mit der Version vor #94 abgeleitet und gespeichert wurde, wird beim Laden nicht neu
+   angeordnet. Import und bloßer Reiterwechsel ändern nach Konzept.md nichts. Mit Derk
+   entschieden: nicht beheben, nur dokumentieren. Betroffen sind nur Ableitungen aus den
+   wenigen Tagen zwischen #85 und #94, die danach nicht angefasst wurden. Abhilfe: eine
+   beliebige inhaltliche Änderung im Fehlerbaum leitet neu ab.
+2. **Neue Linienführung verdeckte in selbst gezeichneten Diagrammen Blöcke, an denen die
+   S-Kurve vorbeiführte** (Codex-Fall: Quelle (0, 0), fremder Block (350, 0), Ziel
+   (600, 180)). Behoben wie oben beschrieben: Die S-Kurve bleibt Standard, umgeleitet wird
+   nur, wenn das hilft. Der Editor gibt dazu die übrigen Blöcke als Hindernisse mit, und
+   zwar nur für lange Verbindungen.
+
+Zusätzliche Tests: Codex-Fall, Umleitung bei geschnittenem Block, keine Umleitung, wenn
+auch die Alternative schneidet, sowie zwei Oberflächentests im Editor
+(`Zuverlaessigkeitsdiagramm.routing.test.tsx`). Die Prüfung auf Schneiden tastet etwa alle
+2 px ab. Mit nur 96 Abtastpunkten wurde ein Streifen an einer Blockecke übersehen (zufälliger
+Baum Nr. 196). Einmalig lief die Zufallsprüfung mit 3000 Bäumen ohne Befund.
+
+Revert-Probe: Gegen die Linienführung aus dem ersten Stand des PR schlagen 4 der neuen
+Geometrietests fehl, darunter der Codex-Fall. Ohne Hindernisse im Editor schlägt der
+Oberflächentest zur Umleitung fehl. 444 Tests in 42 Dateien bestanden, Build und Oxlint
+erfolgreich.
+
