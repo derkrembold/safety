@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
-import { BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError } from '../core/bdd/editor'
+import { BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddMonotonicityViolation } from '../core/bdd/editor'
 import { addEdge, addNode, emptyDiagram } from '../core/diagram'
 import { asEdgeId, asNodeId } from '../core/ids'
 
@@ -188,5 +188,115 @@ describe('bddConnectError (#4)', () => {
   it('Endknoten haben keinen Ausgang, Selbstverbindung ist verboten', () => {
     expect(bddConnectError(diagram, n('z'), 'low', n('o'))).toBe('Endknoten haben keinen Ausgang.')
     expect(bddConnectError(diagram, n('a'), 'low', n('a'))).toMatch(/sich selbst/)
+  })
+})
+
+describe('Monotonie und Platzierung (Codex-Review PR #98)', () => {
+  it('lehnt „funktioniert“ → 1 und „ausgefallen“ → 0 ab, mit Komponentenname', () => {
+    open()
+    fireEvent.doubleClick(paletteItem('Knoten'))
+    fireEvent.doubleClick(paletteItem('0 (funktioniert)'))
+    fireEvent.doubleClick(paletteItem('1 (ausgefallen)'))
+    connect('Ereignis 1', 'funktioniert', '1')
+    connect('Ereignis 1', 'ausgefallen', '0')
+    expect(query('Ereignis 1 ausgefallen nach 0')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Das BDD wäre nicht monoton: Bei „Ereignis 1“')
+    connect('Ereignis 1', 'ausgefallen', '1')
+    expect(button('Ereignis 1 ausgefallen nach 1')).toBeInTheDocument()
+  })
+
+  it('erkennt die Negation auch über mehrere Knoten', () => {
+    open()
+    fireEvent.doubleClick(paletteItem('Knoten'))
+    fireEvent.doubleClick(paletteItem('Knoten'))
+    fireEvent.doubleClick(paletteItem('0 (funktioniert)'))
+    fireEvent.doubleClick(paletteItem('1 (ausgefallen)'))
+    // Ereignis 1 funktioniert → Ereignis 2; Ereignis 2 ausgefallen → 1, funktioniert → 1;
+    // dann wäre Ereignis 1 ausgefallen → 0 eine Negation.
+    connect('Ereignis 1', 'funktioniert', 'Ereignis 2')
+    connect('Ereignis 2', 'funktioniert', '1')
+    connect('Ereignis 2', 'ausgefallen', '1')
+    connect('Ereignis 1', 'ausgefallen', '0')
+    expect(query('Ereignis 1 ausgefallen nach 0')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('nicht monoton')
+  })
+
+  it('setzt einen per Doppelklick eingefügten Knoten auf einen freien Platz', () => {
+    open()
+    for (let i = 0; i < 3; i++) fireEvent.doubleClick(paletteItem('Knoten'))
+    fireEvent.click(button('Ereignis 2'))
+    fireEvent.keyDown(window, { key: 'Delete' })
+    fireEvent.doubleClick(paletteItem('Knoten'))
+    const spots = [...document.querySelectorAll<HTMLElement>('.bdd-node')].map(node => node.style.left + ',' + node.style.top)
+    expect(spots).toHaveLength(3)
+    expect(new Set(spots).size).toBe(3)
+  })
+})
+
+describe('bddMonotonicityViolation (Codex-Review PR #98)', () => {
+  const n = (id: string) => asNodeId(id)
+  const c = (id: string) => id as never
+  function bdd(nodes: [string, string, string?][], edges: [string, 'low' | 'high', string][]) {
+    let diagram = emptyDiagram()
+    for (const [id, kind, ref] of nodes) diagram = addNode(diagram, { id: n(id), kind, ...(ref ? { componentRef: c(ref) } : {}) }, { x: 0, y: 0 })
+    edges.forEach(([from, port, to], i) => { diagram = addEdge(diagram, { id: asEdgeId('e' + i), from: n(from), to: n(to), fromPort: port }) })
+    return diagram
+  }
+  const ends: [string, string][] = [['z', BDD_ZERO], ['o', BDD_ONE]]
+  it('monoton: UND und ODER', () => {
+    expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ['b', BDD_NODE, 'B'], ...ends],
+      [['a', 'low', 'z'], ['a', 'high', 'b'], ['b', 'low', 'z'], ['b', 'high', 'o']]))).toBeUndefined()
+    expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ['b', BDD_NODE, 'B'], ...ends],
+      [['a', 'low', 'b'], ['a', 'high', 'o'], ['b', 'low', 'z'], ['b', 'high', 'o']]))).toBeUndefined()
+  })
+  it('nicht monoton: XOR, gefunden an einer Komponente', () => {
+    const xor = bdd([['a', BDD_NODE, 'A'], ['b', BDD_NODE, 'B'], ['b2', BDD_NODE, 'B'], ...ends],
+      [['a', 'low', 'b'], ['a', 'high', 'b2'], ['b', 'low', 'z'], ['b', 'high', 'o'], ['b2', 'low', 'o'], ['b2', 'high', 'z']])
+    expect(bddMonotonicityViolation(xor)).toBeDefined()
+  })
+  it('prüft die Funktion, nicht jeden Knoten einzeln: unerreichbarer Zweig einer wiederholten Variable', () => {
+    // a2 trägt dieselbe Komponente wie a und liegt unter „ausgefallen“. Für sich wäre
+    // „funktioniert“ → 1, „ausgefallen“ → 0 eine Negation, der Zweig ist aber unerreichbar: f = 0.
+    expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ['a2', BDD_NODE, 'A'], ...ends],
+      [['a', 'low', 'z'], ['a', 'high', 'a2'], ['a2', 'low', 'o'], ['a2', 'high', 'z']]))).toBeUndefined()
+  })
+  it('unvollständige Teile werden nicht geprüft', () => {
+    expect(bddMonotonicityViolation(bdd([['a', BDD_NODE, 'A'], ...ends], [['a', 'low', 'o']]))).toBeUndefined()
+  })
+  it('entspricht der Wahrheitstafel für 2000 zufällige BDDs mit bis zu 4 Variablen', () => {
+    let state = 11
+    const outcomes = { monotone: 0, not: 0 }
+    const random = (k: number) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 2147483648 * k) }
+    for (let round = 0; round < 2000; round++) {
+      const count = 1 + random(5)
+      const vars = Array.from({ length: count }, () => 'V' + random(4))
+      // Knoten i zeigt nur auf spätere Knoten oder Endknoten: kreisfrei, vollständig.
+      const target = (i: number) => { const t = i + 1 + random(count - i + 1); return t >= count ? (t === count ? 'z' : 'o') : 'k' + t }
+      const edges: [string, 'low' | 'high', string][] = []
+      for (let i = 0; i < count; i++) edges.push(['k' + i, 'low', target(i)], ['k' + i, 'high', target(i)])
+      const succ = new Map(edges.map(([f, p, t]) => [f + p, t]))
+      const evaluate = (assignment: Record<string, boolean>, id = 'k0'): number => {
+        if (id === 'z') return 0
+        if (id === 'o') return 1
+        const i = Number(id.slice(1))
+        return evaluate(assignment, succ.get(id + (assignment[vars[i]!] ? 'high' : 'low'))!)
+      }
+      let monotone = true
+      for (let mask = 0; mask < 16; mask++) for (let bit = 0; bit < 4; bit++) {
+        if (mask & (1 << bit)) continue
+        const at = (m: number) => Object.fromEntries([0, 1, 2, 3].map(j => ['V' + j, Boolean(m & (1 << j))]))
+        if (evaluate(at(mask)) > evaluate(at(mask | (1 << bit)))) monotone = false
+      }
+      // Nur Wurzel k0 zählt; weitere Wurzeln (unerreichte Knoten) nicht mitprüfen.
+      const reachable = new Set<string>()
+      const walk = (id: string) => { if (reachable.has(id) || !id.startsWith('k')) return; reachable.add(id); walk(succ.get(id + 'low')!); walk(succ.get(id + 'high')!) }
+      walk('k0')
+      const only = bdd([...vars.flatMap((v, i) => reachable.has('k' + i) ? [['k' + i, BDD_NODE, v] as [string, string, string]] : []), ...ends],
+        edges.filter(([f]) => reachable.has(f)))
+      expect(bddMonotonicityViolation(only) === undefined).toBe(monotone)
+      outcomes[monotone ? 'monotone' : 'not']++
+    }
+    // Beide Fälle kommen oft genug vor, damit der Vergleich etwas aussagt.
+    expect(Math.min(outcomes.monotone, outcomes.not)).toBeGreaterThan(200)
   })
 })

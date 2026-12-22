@@ -14,7 +14,8 @@ import { DebugControls } from './debug/DebugControls'
 import { CommandPalette } from './shell/CommandPalette'
 import { ShortcutsOverview } from './shell/ShortcutsOverview'
 import type { Command } from './shell/commands'
-import type { DiagramDocument } from './core/diagram'
+import { emptyDiagram, type DiagramDocument } from './core/diagram'
+import { bddMonotonicityMessage, bddMonotonicityViolation } from './core/bdd/editor'
 import { leaveRbd } from './sync/rbdToFaultTree'
 import { leaveFaultTree } from './sync/faultTreeToRbd'
 
@@ -65,6 +66,17 @@ function App() {
   function selectTab(next: TabId) {
     if (next === activeTab) return
     let nextProject = project
+    if (activeTab === 'bdd') {
+      // Kein NOT im BDD: ein importiertes, nicht monotones BDD lässt sich nicht verlassen
+      // (Codex-Review PR #98). Im Editor verhindert das schon das Verbinden.
+      const violation = bddMonotonicityViolation(project.diagrams.bdd ?? emptyDiagram())
+      if (violation) {
+        const message = bddMonotonicityMessage(project.components[violation]?.name ?? violation)
+        setSwitchMessage(`Reiterwechsel nicht möglich. ${message}`)
+        appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message } })
+        return
+      }
+    }
     const leaving = activeTab === 'zuverlaessigkeitsdiagramm'
       ? { result: leaveRbd(project, enteredRbd.current), target: 'fehlerbaum' as const }
       : activeTab === 'fehlerbaum'

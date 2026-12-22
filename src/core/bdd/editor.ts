@@ -1,5 +1,5 @@
 import type { DiagramDocument, Point } from '../diagram'
-import type { NodeId } from '../ids'
+import type { ComponentId, NodeId } from '../ids'
 import { findCycle } from '../validation'
 
 /**
@@ -53,4 +53,140 @@ export function bddConnectError(diagram: DiagramDocument, from: NodeId, branch: 
   const next = { ...diagram, edges: [...diagram.edges, { id: 'probe' as never, from, to, fromPort: branch }] }
   if (findCycle(next)) return 'Diese Verbindung würde einen Kreis erzeugen.'
   return undefined
+}
+
+/**
+ * Monotonie (Codex-Review PR #98). Ohne NOT darf der Ausfall einer Komponente das System
+ * nie wieder funktionieren lassen. Ein gezeichnetes BDD kann das trotzdem ausdrücken, etwa
+ * „funktioniert“ → 1 und „ausgefallen“ → 0, auch verteilt über mehrere Knoten.
+ *
+ * Geprüft wird exakt: Die Funktion jeder Wurzel, deren erreichbarer Teil vollständig
+ * verbunden ist, wird in ein reduziertes geordnetes BDD übersetzt (Komponenten-IDs sortiert).
+ * In einem ROBDD ist die Funktion genau dann monoton, wenn an jedem Knoten der Zweig
+ * „funktioniert“ höchstens dort ausfällt, wo auch „ausgefallen“ ausfällt (low ≤ high).
+ */
+type Ref = number // 0 und 1 sind die Endknoten, ab 2 Entscheidungen
+interface Decision { readonly variable: number; readonly low: Ref; readonly high: Ref }
+
+class Robdd {
+  readonly nodes: (Decision | undefined)[] = [undefined, undefined]
+  private readonly unique = new Map<string, Ref>()
+  private readonly iteMemo = new Map<string, Ref>()
+  private readonly limit: number
+  constructor(limit: number) { this.limit = limit }
+  mk(variable: number, low: Ref, high: Ref): Ref {
+    if (low === high) return low
+    const key = `${variable},${low},${high}`
+    let ref = this.unique.get(key)
+    if (ref === undefined) {
+      if (this.nodes.length >= this.limit) throw new Error('BDD zu groß für die Monotonieprüfung')
+      ref = this.nodes.length
+      this.nodes.push({ variable, low, high })
+      this.unique.set(key, ref)
+    }
+    return ref
+  }
+  private top(ref: Ref) { return ref < 2 ? Infinity : this.nodes[ref]!.variable }
+  private cofactor(ref: Ref, variable: number, value: 0 | 1): Ref {
+    const node = this.nodes[ref]
+    if (!node || node.variable !== variable) return ref
+    return value ? node.high : node.low
+  }
+  /** if f then g else h */
+  ite(f: Ref, g: Ref, h: Ref): Ref {
+    if (f === 1) return g
+    if (f === 0) return h
+    if (g === h) return g
+    if (g === 1 && h === 0) return f
+    const key = `${f},${g},${h}`
+    const known = this.iteMemo.get(key)
+    if (known !== undefined) return known
+    const v = Math.min(this.top(f), this.top(g), this.top(h))
+    const result = this.mk(v,
+      this.ite(this.cofactor(f, v, 0), this.cofactor(g, v, 0), this.cofactor(h, v, 0)),
+      this.ite(this.cofactor(f, v, 1), this.cofactor(g, v, 1), this.cofactor(h, v, 1)))
+    this.iteMemo.set(key, result)
+    return result
+  }
+  /** Erster Knoten mit low ≰ high, oder `undefined`, wenn die Funktion monoton ist. */
+  violation(root: Ref): Decision | undefined {
+    const leqMemo = new Map<string, boolean>()
+    const leq = (a: Ref, b: Ref): boolean => {
+      if (a === 0 || b === 1 || a === b) return true
+      if (a === 1 || b === 0) return false
+      const key = `${a},${b}`
+      const known = leqMemo.get(key)
+      if (known !== undefined) return known
+      const v = Math.min(this.top(a), this.top(b))
+      const result = leq(this.cofactor(a, v, 0), this.cofactor(b, v, 0)) && leq(this.cofactor(a, v, 1), this.cofactor(b, v, 1))
+      leqMemo.set(key, result)
+      return result
+    }
+    const seen = new Set<Ref>()
+    const stack = [root]
+    while (stack.length) {
+      const ref = stack.pop()!
+      const node = this.nodes[ref]
+      if (!node || seen.has(ref)) continue
+      seen.add(ref)
+      if (!leq(node.low, node.high)) return node
+      stack.push(node.low, node.high)
+    }
+    return undefined
+  }
+}
+
+/**
+ * Die Komponente, an der die Funktion einer vollständig verbundenen Wurzel nicht monoton
+ * ist, oder `undefined`. Unvollständige Teile werden nicht geprüft; sie werden es, sobald
+ * ihre letzte Verbindung gezogen wird. Ein BDD, das zu groß für die Prüfung ist, gilt
+ * nicht als Verstoß.
+ */
+export function bddMonotonicityViolation(diagram: DiagramDocument, maxNodes = 100_000): ComponentId | undefined {
+  const branchOf = new Map<string, NodeId>()
+  const hasParent = new Set<string>()
+  for (const edge of diagram.edges) {
+    if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) continue
+    branchOf.set(`${edge.from}:${edge.fromPort}`, edge.to)
+    hasParent.add(edge.to)
+  }
+  const components = [...new Set(Object.values(diagram.nodes).flatMap(node =>
+    node.kind === BDD_NODE && node.componentRef ? [node.componentRef] : []))].sort()
+  const index = new Map(components.map((id, i) => [id, i]))
+  const manager = new Robdd(maxNodes)
+  const compiled = new Map<string, Ref | null>()
+  /** ROBDD der Funktion ab `id`, oder `null`, wenn dort noch etwas offen ist. */
+  const compile = (id: NodeId): Ref | null => {
+    if (compiled.has(id)) return compiled.get(id)!
+    compiled.set(id, null) // schützt vor Kreisen aus importierten Dateien
+    const node = diagram.nodes[id]!
+    let result: Ref | null = null
+    if (node.kind === BDD_ZERO) result = 0
+    else if (node.kind === BDD_ONE) result = 1
+    else if (node.kind === BDD_NODE && node.componentRef) {
+      const low = branchOf.get(`${id}:low`), high = branchOf.get(`${id}:high`)
+      const l = low === undefined ? null : compile(low)
+      const h = high === undefined ? null : compile(high)
+      if (l !== null && h !== null) result = manager.ite(manager.mk(index.get(node.componentRef)!, 0, 1), h, l)
+    }
+    compiled.set(id, result)
+    return result
+  }
+  try {
+    for (const node of Object.values(diagram.nodes)) {
+      if (node.kind !== BDD_NODE || hasParent.has(node.id)) continue
+      const root = compile(node.id)
+      if (root === null) continue
+      const violation = manager.violation(root)
+      if (violation) return components[violation.variable]
+    }
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+export function bddMonotonicityMessage(component: string): string {
+  return `Das BDD wäre nicht monoton: Bei „${component}“ würde ein Ausfall das System wieder funktionieren lassen. ` +
+    'Das entspricht einer Negation, und die gibt es im BDD nicht.'
 }

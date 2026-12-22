@@ -4,7 +4,7 @@ import { newComponentId, newEdgeId, newNodeId, type ComponentId, type NodeId } f
 import { putProjectComponent, saveComponentAcrossTabs, setDiagram, type Project, type ProjectParameters } from '../core/project'
 import { getComponent } from '../core/registry'
 import {
-  BDD_BRANCH_LABEL, BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddEdgePoints, bddInput, bddOutput, bddSizeOf,
+  BDD_BRANCH_LABEL, BDD_NODE, BDD_ONE, BDD_ZERO, bddConnectError, bddMonotonicityMessage, bddMonotonicityViolation, bddEdgePoints, bddInput, bddOutput, bddSizeOf,
   isBddTerminal, type BddBranch,
 } from '../core/bdd/editor'
 import { appLogger } from '../debug/appLogger'
@@ -155,7 +155,15 @@ export function BddTab({ project, onChange, onParametersSave }: {
       return
     }
     const edge = { id: newEdgeId(), from, to, fromPort: branch, toPort: 'top' }
-    save(addEdge(diagram, edge))
+    const next = addEdge(diagram, edge)
+    // Kein NOT: eine Verbindung, die eine vollständige Wurzel nicht monoton macht, wird
+    // abgelehnt (Codex-Review PR #98).
+    const violation = bddMonotonicityViolation(next)
+    if (violation) {
+      setMessage(bddMonotonicityMessage(project.components[violation]?.name ?? violation))
+      return
+    }
+    save(next)
     select(edge.id)
     setMessage('')
     logBdd('bdd-connected', [from, to], { from, to, branch })
@@ -298,8 +306,16 @@ export function BddTab({ project, onChange, onParametersSave }: {
       const bottom = nodes.length ? Math.max(...nodes.map(node => position(node.id).y + bddSizeOf(node.kind).h)) : base.y
       return create({ x: base.x + 32 + (kind === BDD_ZERO ? 0 : 160), y: bottom + 80 }, kind)
     }
-    const count = nodes.filter(node => node.kind === BDD_NODE).length
-    create({ x: base.x + 32 + count % 4 * 120, y: base.y + 32 + Math.floor(count / 4) * 120 })
+    // Erster freier Platz im Raster, nicht die Anzahl der Knoten: nach dem Löschen läge
+    // ein neuer Knoten sonst genau auf einem vorhandenen (Codex-Review PR #98).
+    const occupied = (x: number, y: number) => nodes.some(node => {
+      const at = position(node.id), size = bddSizeOf(node.kind)
+      return at.x < x + 64 + 16 && at.x + size.w + 16 > x && at.y < y + 64 + 16 && at.y + size.h + 16 > y
+    })
+    for (let slot = 0; ; slot++) {
+      const x = base.x + 32 + slot % 4 * 120, y = base.y + 32 + Math.floor(slot / 4) * 120
+      if (!occupied(x, y)) return create({ x, y })
+    }
   }
   const paletteItems = [
     { kind: BDD_NODE, label: 'Knoten' },

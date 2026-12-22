@@ -72,3 +72,48 @@ ein Nachfolger je Ausgang, Kreise, Komponentenwahl, Endknoten ohne Panel, Reiter
 Revert-Probe: Mit dem bisherigen Platzhalter schlagen 12 der 14 Tests fehl (die beiden
 übrigen prüfen nur `bddConnectError()`). 460 Tests in 43 Dateien bestanden, Build und
 Oxlint erfolgreich.
+
+## Nachtrag: Codex-Review von PR #98
+
+**[P2] Negation ohne NOT.** Der Editor nahm „funktioniert“ → 1 und „ausgefallen“ → 0 an.
+Dann fällt das System aus, wenn die Komponente funktioniert. Das ist eine Negation und
+widerspricht der Beschränkung auf monotone Funktionen.
+
+`bddMonotonicityViolation()` in `src/core/bdd/editor.ts` prüft jetzt exakt. Jede Wurzel,
+deren erreichbarer Teil vollständig verbunden ist, wird in ein reduziertes geordnetes BDD
+übersetzt (ITE, Komponenten nach Identität sortiert). In einem ROBDD ist die Funktion genau
+dann monoton, wenn an jedem Knoten „funktioniert“ höchstens dort zu 1 führt, wo auch
+„ausgefallen“ zu 1 führt (low ≤ high). Die Prüfung bewertet die Funktion, nicht jeden
+gezeichneten Knoten einzeln. Ein unerreichbarer Zweig einer wiederholten Komponente führt
+deshalb zu keiner Ablehnung.
+
+Die Prüfung greift an zwei Stellen, wie mit Derk besprochen:
+
+- **Beim Verbinden:** Macht die neue Verbindung eine vollständige Wurzel nicht monoton,
+  wird sie abgelehnt. Die Meldung nennt die Komponente: „Das BDD wäre nicht monoton: Bei
+  „Pumpe“ würde ein Ausfall das System wieder funktionieren lassen. …“ Eine Negation über
+  mehrere Knoten wird spätestens bei der letzten Verbindung erkannt.
+- **Beim Verlassen des Reiters:** Ein importiertes, nicht monotones BDD sperrt den
+  Reiterwechsel mit derselben Meldung.
+
+Unvollständige Teile werden nicht geprüft. Ein BDD, das für die Prüfung zu groß ist
+(100 000 Knoten), gilt nicht als Verstoß.
+
+**[P2] Doppelklick verdeckt einen Knoten.** Die Position ergab sich aus der Anzahl der
+Knoten. Nach dem Löschen eines Knotens landete ein neuer genau auf einem vorhandenen. Jetzt
+kommt er auf den ersten freien Rasterplatz.
+
+Neue Tests:
+
+- Ablehnung von „funktioniert“ → 1 / „ausgefallen“ → 0 mit Komponentenname.
+- Negation über zwei Knoten.
+- UND, ODER und XOR.
+- Unerreichbarer Zweig einer wiederholten Komponente.
+- Unvollständige Teile.
+- Vergleich mit der Wahrheitstafel für 2000 zufällige BDDs mit bis zu 4 Variablen; beide
+  Ergebnisse kommen jeweils über 200-mal vor.
+- Freier Platz nach dem Löschen.
+- Gesperrter und erlaubter Reiterwechsel nach einem Import (`Bdd.leave.test.tsx`).
+
+Revert-Probe: Mit dem vorherigen Stand von Editor und App schlagen 4 der Oberflächentests
+fehl. 470 Tests in 44 Dateien bestanden, Build und Oxlint erfolgreich.
