@@ -3,6 +3,7 @@ import { emptyDiagram, listNodes, type DiagramDocument, type DiagramNode, type E
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import type { LogicExpr } from '../core/logic/expr'
 import { factorExpression, type GateTree } from '../core/logic/factor'
+import { RBD_BLOCK_WIDTH, RBD_TURN } from '../shared/rbdGeometry'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
 import { findCycle } from '../core/validation'
@@ -112,9 +113,22 @@ function faultTreeExpression(diagram: DiagramDocument): { expression: LogicExpr;
 /** Upper bound for the connections of a derived block diagram (see `deriveRbd`). */
 export const MAX_RBD_EDGES = 5000
 
-const COLUMN = 190
+/** Column pitch: the gap between two columns leaves room for a connection to turn (#94). */
+const COLUMN = RBD_BLOCK_WIDTH + RBD_TURN + 8
 const ROW = 90
 const MARGIN = 40
+
+/** Series-parallel structure of the derived diagram, for the layout (#94). */
+type Shape =
+  | { kind: 'block'; id: NodeId }
+  | { kind: 'series' | 'parallel'; parts: Shape[] }
+
+const columnsOf = (shape: Shape): number => shape.kind === 'block' ? 1
+  : shape.kind === 'series' ? shape.parts.reduce((sum, part) => sum + columnsOf(part), 0)
+  : Math.max(...shape.parts.map(columnsOf))
+const rowsOf = (shape: Shape): number => shape.kind === 'block' ? 1
+  : shape.kind === 'series' ? Math.max(...shape.parts.map(rowsOf))
+  : shape.parts.reduce((sum, part) => sum + rowsOf(part), 0)
 
 /**
  * A block diagram equivalent to the fault tree (Konzept.md: OR → series, AND → parallel),
@@ -125,6 +139,13 @@ const MARGIN = 40
  * of the first part lets the signal continue through any entry of the second. The number
  * of connections can therefore grow quadratically with the number of blocks (two large
  * parallel groups in series), so it is bounded by `maxEdges` before any is created.
+ *
+ * Layout (#94): series parts stand side by side, parallel branches one below the other,
+ * each branch in its own band of rows and starting in the group's first column; parts
+ * are centred vertically, so Anfang and Ende sit at the middle. Every block of a branch
+ * stays inside its band, and nothing stands to the right of a part's exit within that
+ * part, so a connection that runs straight in its row and turns in the gap before its
+ * target (`edgeCurve`) never crosses a foreign block.
  */
 export function deriveRbd(
   fehlerbaum: DiagramDocument,
@@ -143,24 +164,26 @@ export function deriveRbd(
   const tree = factorExpression(expression, order, maxElements)
   const nodes: Record<string, DiagramNode> = Object.create(null)
   const edges: Edge[] = []
-  const created: NodeId[] = []
-  const add = (node: DiagramNode) => { nodes[node.id] = node; created.push(node.id) }
+  const add = (node: DiagramNode) => { nodes[node.id] = node }
   const connect = (from: readonly NodeId[], to: readonly NodeId[]) => {
     if (edges.length + from.length * to.length > maxEdges) {
       throw new RbdLimitError(`Das Zuverlässigkeitsdiagramm hätte mehr als ${maxEdges} Verbindungen.`)
     }
     for (const a of from) for (const b of to) edges.push({ id: newEdgeId(), from: a, to: b, fromPort: 'right', toPort: 'left' })
   }
-  const build = (item: GateTree): { entries: NodeId[]; exits: NodeId[] } => {
+  const build = (item: GateTree): { entries: NodeId[]; exits: NodeId[]; shape: Shape } => {
     if (item.kind === 'event') {
       const id = newNodeId()
       add({ id, kind: 'BLOCK', componentRef: item.component })
-      return { entries: [id], exits: [id] }
+      return { entries: [id], exits: [id], shape: { kind: 'block', id } }
     }
     const parts = item.children.map(build)
-    if (item.kind === 'and') return { entries: parts.flatMap(part => part.entries), exits: parts.flatMap(part => part.exits) }
+    const shapes = parts.map(part => part.shape)
+    if (item.kind === 'and') {
+      return { entries: parts.flatMap(part => part.entries), exits: parts.flatMap(part => part.exits), shape: { kind: 'parallel', parts: shapes } }
+    }
     for (let i = 1; i < parts.length; i++) connect(parts[i - 1]!.exits, parts[i]!.entries)
-    return { entries: parts[0]!.entries, exits: parts.at(-1)!.exits }
+    return { entries: parts[0]!.entries, exits: parts.at(-1)!.exits, shape: { kind: 'series', parts: shapes } }
   }
   const start = newNodeId()
   add({ id: start, kind: RBD_START })
@@ -170,35 +193,23 @@ export function deriveRbd(
   connect([start], body.entries)
   connect(body.exits, [end])
 
-  // Column = longest path from Anfang, row = order of creation within the column.
-  const successors = new Map<NodeId, NodeId[]>(created.map(id => [id, []]))
-  for (const edge of edges) successors.get(edge.from)!.push(edge.to)
-  const column = new Map<NodeId, number>([[start, 0]])
-  for (const id of topological(created, successors)) {
-    for (const next of successors.get(id)!) column.set(next, Math.max(column.get(next) ?? 0, column.get(id)! + 1))
-  }
-  const rows = new Map<number, number>()
   const layout: Record<string, Point> = Object.create(null)
-  for (const id of created) {
-    const col = column.get(id)!
-    const row = rows.get(col) ?? 0
-    rows.set(col, row + 1)
-    layout[id] = { x: MARGIN + col * COLUMN, y: MARGIN + row * ROW }
-  }
-  return { ...base, nodes, edges, layout }
-}
-
-function topological(ids: readonly NodeId[], successors: ReadonlyMap<NodeId, readonly NodeId[]>): NodeId[] {
-  const indegree = new Map(ids.map(id => [id, 0]))
-  for (const id of ids) for (const next of successors.get(id)!) indegree.set(next, indegree.get(next)! + 1)
-  const order = ids.filter(id => indegree.get(id) === 0)
-  for (let i = 0; i < order.length; i++) {
-    for (const next of successors.get(order[i]!)!) {
-      indegree.set(next, indegree.get(next)! - 1)
-      if (indegree.get(next) === 0) order.push(next)
+  const put = (id: NodeId, column: number, row: number) => { layout[id] = { x: MARGIN + column * COLUMN, y: MARGIN + row * ROW } }
+  const place = (shape: Shape, column: number, row: number, rows: number): void => {
+    if (shape.kind === 'block') return put(shape.id, column, row + (rows - 1) / 2)
+    if (shape.kind === 'series') {
+      for (const part of shape.parts) { place(part, column, row, rows); column += columnsOf(part) }
+      return
     }
+    // The group's own rows are centred in the space it was given; each branch keeps its band.
+    let top = row + (rows - rowsOf(shape)) / 2
+    for (const part of shape.parts) { place(part, column, top, rowsOf(part)); top += rowsOf(part) }
   }
-  return order
+  const rows = rowsOf(body.shape)
+  put(start, 0, (rows - 1) / 2)
+  place(body.shape, 1, 0, rows)
+  put(end, 1 + columnsOf(body.shape), (rows - 1) / 2)
+  return { ...base, nodes, edges, layout }
 }
 
 export class RbdLimitError extends Error {

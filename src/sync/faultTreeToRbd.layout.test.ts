@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest'
+import { RBD_END, RBD_START } from '../core/bdd'
+import type { DiagramDocument, DiagramNode, Edge, Point } from '../core/diagram'
+import { asComponentId, asEdgeId, asNodeId } from '../core/ids'
+import { edgeBounds, edgeCurve, edgePath, RBD_BLOCK_HEIGHT, RBD_BLOCK_WIDTH, RBD_TURN, sampleEdge } from '../shared/rbdGeometry'
+import { deriveRbd } from './faultTreeToRbd'
+
+/**
+ * Issue #94: the derived reliability block diagram must not route a connection through a
+ * foreign block. Derk's project „Neues Projekt.safety (5).json“ showed Eingang 3 → Ende
+ * running straight through Eingang 2, so it looked like a series.
+ */
+
+type Spec = string | GateSpec
+interface GateSpec extends ReadonlyArray<Spec> { readonly 0: 'or' | 'and' }
+
+function faultTree(spec: Spec): DiagramDocument {
+  const nodes: Record<string, DiagramNode> = {}
+  const edges: Edge[] = []
+  const layout: Record<string, Point> = {}
+  let next = 0
+  let leaf = 0
+  const build = (item: Spec, depth: number): string => {
+    const id = `n${next++}`
+    if (typeof item === 'string') {
+      nodes[id] = { id: asNodeId(id), kind: 'basicEvent', componentRef: asComponentId(item), label: item }
+      layout[id] = { x: leaf++ * 100, y: depth * 100 }
+      return id
+    }
+    const [kind, ...children] = item as readonly [string, ...Spec[]]
+    nodes[id] = { id: asNodeId(id), kind, label: id }
+    const childIds = children.map(child => build(child, depth + 1))
+    layout[id] = { x: layout[childIds[0]!]!.x, y: depth * 100 }
+    for (const child of childIds) edges.push({ id: asEdgeId(`e${child}`), from: asNodeId(id), to: asNodeId(child) })
+    return id
+  }
+  build(spec, 0)
+  return { nodes, edges, layout, provenance: { origin: 'authored', stale: false } }
+}
+
+interface Rect { x: number; y: number; w: number; h: number }
+const rectOf = (rbd: DiagramDocument, id: string): Rect => ({ ...rbd.layout[id]!, w: RBD_BLOCK_WIDTH, h: RBD_BLOCK_HEIGHT })
+const inside = (p: Point, r: Rect) => p.x > r.x + 0.5 && p.x < r.x + r.w - 0.5 && p.y > r.y + 0.5 && p.y < r.y + r.h - 0.5
+const name = (rbd: DiagramDocument, id: string) => rbd.nodes[id]!.componentRef ?? rbd.nodes[id]!.kind
+
+/** Every connection that passes through a block other than its own two ends. */
+function crossings(rbd: DiagramDocument): string[] {
+  const found: string[] = []
+  for (const edge of rbd.edges) {
+    const a = rectOf(rbd, edge.from), b = rectOf(rbd, edge.to)
+    const curve = edgeCurve({ x: a.x + a.w, y: a.y + a.h / 2 }, { x: b.x, y: b.y + b.h / 2 })
+    const { box, position: corner } = edgeBounds(curve)
+    const points = sampleEdge(curve, 200)
+    for (const other of Object.keys(rbd.nodes)) {
+      if (other === edge.from || other === edge.to) continue
+      const r = rectOf(rbd, other)
+      if (r.x >= corner.x + box.w || r.x + r.w <= corner.x || r.y >= corner.y + box.h || r.y + r.h <= corner.y) continue
+      if (points.some(p => inside(p, r))) {
+        found.push(`${name(rbd, edge.from)} → ${name(rbd, edge.to)} durch ${name(rbd, other)}`)
+      }
+    }
+  }
+  return found
+}
+
+function overlaps(rbd: DiagramDocument): string[] {
+  const ids = Object.keys(rbd.nodes)
+  const found: string[] = []
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+    const a = rectOf(rbd, ids[i]!), b = rectOf(rbd, ids[j]!)
+    if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) found.push(`${name(rbd, ids[i]!)} / ${name(rbd, ids[j]!)}`)
+  }
+  return found
+}
+
+const position = (rbd: DiagramDocument, component: string) =>
+  rbd.layout[Object.values(rbd.nodes).find(node => node.componentRef === component)!.id]!
+const terminal = (rbd: DiagramDocument, kind: string) =>
+  rbd.layout[Object.values(rbd.nodes).find(node => node.kind === kind)!.id]!
+
+/** Deterministic random fault trees with distinct components (and some reused ones). */
+function randomSpec(seed: number): Spec {
+  let state = seed
+  const random = () => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648 }
+  let counter = 0
+  const make = (depth: number): Spec => {
+    if (depth > 3 || random() < 0.35) return random() < 0.15 && counter > 0 ? `c${Math.floor(random() * counter)}` : `c${counter++}`
+    const children = Array.from({ length: 2 + Math.floor(random() * 3) }, () => make(depth + 1))
+    return [random() < 0.5 ? 'or' : 'and', ...children] as unknown as GateSpec
+  }
+  return make(0)
+}
+
+const examples: [string, Spec][] = [
+  ['Derks Beispiel UND(E3, ODER(E1, E2), ODER(E4, B1))', ['and', 'e3', ['or', 'e1', 'e2'], ['or', 'e4', 'b1']]],
+  ['zwei Parallelgruppen hintereinander, die erste ungleich lang', ['or', ['and', 'x', ['or', 'y', 'z']], ['and', 'u', 'v']]],
+  ['Serie', ['or', 'a', 'b', 'c']],
+  ['Parallelschaltung', ['and', 'a', 'b', 'c']],
+  ['Serie mit Parallelgruppe', ['or', 'a', ['and', 'b', 'c'], 'd']],
+  ['Serie aus Parallelgruppen', ['or', ['and', 'a', 'b'], ['and', 'c', 'd', 'e']]],
+  ['Parallelgruppe aus Serien', ['and', ['or', 'a', 'b'], ['or', 'c', 'd']]],
+  ['tief verschachtelt', ['and', 'a', ['or', 'b', ['and', 'c', ['or', 'd', 'e', 'f']], 'g'], ['or', 'h', ['and', 'i', 'j']]]],
+]
+
+describe('Anordnung des abgeleiteten Zuverlässigkeitsdiagramms (#94)', () => {
+  for (const [title, spec] of examples) {
+    it(`keine Verbindung läuft durch einen fremden Block, keine Überlappung: ${title}`, () => {
+      const rbd = deriveRbd(faultTree(spec))
+      expect(crossings(rbd)).toEqual([])
+      expect(overlaps(rbd)).toEqual([])
+    })
+  }
+
+  it('gilt auch für 300 zufällige Fehlerbäume', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rbd = deriveRbd(faultTree(randomSpec(seed)))
+      expect({ seed, crossings: crossings(rbd), overlaps: overlaps(rbd) }).toEqual({ seed, crossings: [], overlaps: [] })
+    }
+  })
+
+  it('legt parallele Zweige in eigene Zeilen und Serien in eine Zeile (Derks Beispiel)', () => {
+    const rbd = deriveRbd(faultTree(['and', 'e3', ['or', 'e1', 'e2'], ['or', 'e4', 'b1']]))
+    const y = (c: string) => position(rbd, c).y
+    expect(y('e1')).toBe(y('e2'))
+    expect(y('e4')).toBe(y('b1'))
+    expect(new Set([y('e3'), y('e1'), y('e4')]).size).toBe(3)
+    expect(position(rbd, 'e2').x).toBeGreaterThan(position(rbd, 'e1').x)
+  })
+
+  it('setzt Anfang und Ende auf die Mitte der Zweige', () => {
+    const rbd = deriveRbd(faultTree(['and', 'e3', ['or', 'e1', 'e2'], ['or', 'e4', 'b1']]))
+    const ys = ['e3', 'e1', 'e4'].map(c => position(rbd, c).y)
+    const middle = (Math.min(...ys) + Math.max(...ys)) / 2
+    expect(terminal(rbd, RBD_START).y).toBe(middle)
+    expect(terminal(rbd, RBD_END).y).toBe(middle)
+  })
+})
+
+describe('Linienführung im Zuverlässigkeitsdiagramm (#94)', () => {
+  it('lässt kurze Verbindungen als S-Kurve wie bisher', () => {
+    expect(edgeCurve({ x: 0, y: 0 }, { x: 100, y: 90 })).toEqual({
+      points: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 90 }, { x: 100, y: 90 }],
+    })
+    expect(edgePath(edgeCurve({ x: 0, y: 0 }, { x: 100, y: 90 }))).toBe('M 0 0 C 50 0, 50 90, 100 90')
+  })
+
+  it('führt lange Verbindungen waagerecht und wechselt die Höhe erst kurz vor dem Ziel', () => {
+    const curve = edgeCurve({ x: 0, y: 0 }, { x: 400, y: 90 })
+    expect(curve.lead).toEqual({ x: 0, y: 0 })
+    expect(curve.points[0]).toEqual({ x: 400 - RBD_TURN, y: 0 })
+    expect(edgePath(curve)).toBe(`M 0 0 L ${400 - RBD_TURN} 0 C ${400 - RBD_TURN / 2} 0, ${400 - RBD_TURN / 2} 90, 400 90`)
+    expect(sampleEdge(curve).filter(p => p.x < 400 - RBD_TURN).every(p => p.y === 0)).toBe(true)
+  })
+
+  it('lässt waagerechte und rückwärts laufende Verbindungen unverändert', () => {
+    expect(edgeCurve({ x: 0, y: 40 }, { x: 400, y: 40 }).lead).toBeUndefined()
+    expect(edgeCurve({ x: 400, y: 0 }, { x: 0, y: 90 }).lead).toBeUndefined()
+  })
+})

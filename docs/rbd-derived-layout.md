@@ -1,0 +1,81 @@
+# Anordnung und Linienführung des abgeleiteten Zuverlässigkeitsdiagramms (Issue #94)
+
+Agent: Claude Code.
+
+## Problem
+
+Derk fand mit „Neues Projekt.safety (5).json“: Das aus dem Fehlerbaum
+`UND(Eingang 3, ODER(Eingang 1, Eingang 2), ODER(Eingang 4, Block 1))` abgeleitete
+Zuverlässigkeitsdiagramm war logisch richtig, sah aber falsch aus. Die Verbindung
+Eingang 3 → Ende lief waagerecht genau durch Eingang 2, das Bild wirkte wie eine Serie.
+
+Es gab zwei Ursachen:
+
+1. **Anordnung:** `deriveRbd()` setzte die Spalte nach dem längsten Weg vom Anfang und
+   füllte jede Spalte unabhängig von oben auf. Blöcke verschiedener Zweige landeten so in
+   derselben Zeile.
+2. **Linienführung:** Jede Verbindung ist eine S-Kurve, deren Höhenwechsel in der Mitte der
+   Strecke liegt. Eine lange Verbindung, die die Zeile wechselt, überquert dabei die
+   Spalten dazwischen und schneidet dort stehende Blöcke. Das passiert auch bei einer
+   sauberen Anordnung, zum Beispiel bei `ODER(UND(X, ODER(Y, Z)), UND(U, V))`: X → V
+   schnitt Z.
+
+Die Revert-Probe zeigt, dass beide Teile nötig sind. Mit nur einem von beiden schneiden
+weiterhin Verbindungen fremde Blöcke, auch in Derks Beispiel.
+
+## Lösung
+
+**Anordnung** (`deriveRbd()` in `src/sync/faultTreeToRbd.ts`) nach der Serien- und
+Parallelstruktur:
+
+- Teile einer Serie stehen nebeneinander, Zweige einer Parallelschaltung untereinander.
+  Jeder Zweig hat einen eigenen Zeilenbereich und beginnt in der ersten Spalte der Gruppe.
+- Teile werden in ihrem Bereich vertikal zentriert. Anfang und Ende stehen auf der Mitte.
+- Die Reihenfolge der Zweige folgt dem Fehlerbaum (links im Baum = oben im Diagramm).
+- Der Spaltenabstand ist so groß, dass eine Verbindung in der Lücke zwischen zwei Spalten
+  die Höhe wechseln kann.
+
+**Linienführung** (`edgeCurve()` in `src/shared/rbdGeometry.ts`, vom Editor und von der
+Ableitung gemeinsam verwendet):
+
+- Kurze Verbindungen (bis 128 px waagerecht), waagerechte und rückwärts laufende
+  Verbindungen bleiben S-Kurven wie bisher.
+- Lange Verbindungen laufen waagerecht in ihrer Zeile und wechseln die Höhe erst auf den
+  letzten 64 px vor dem Ziel.
+
+Das gilt auch für selbst gezeichnete Diagramme. Derk hat das ausdrücklich so entschieden
+(„Anordnung + Linienführung“).
+
+Warum dann nichts mehr schneidet: Innerhalb eines Teils steht rechts von einem seiner
+Ausgänge in derselben Zeile kein Block mehr, und alle Eingänge des nächsten Teils stehen in
+dessen erster Spalte. Die waagerechte Strecke läuft also durch leere Fläche, und die
+Höhenänderung liegt in der leeren Lücke vor dem Ziel.
+
+![Abgeleitetes Zuverlässigkeitsdiagramm für Derks Beispiel](rbd-layout-94.png)
+
+## Verifikation am 22. Dezember 2026
+
+440 Tests in 41 Dateien bestanden. Neu ist `src/sync/faultTreeToRbd.layout.test.ts` (14):
+
+- **Schnittfreiheit:** Jede Verbindung wird entlang ihrer tatsächlichen Kurve abgetastet,
+  und keine darf durch einen fremden Block laufen. Außerdem überlappen sich keine Blöcke.
+  Geprüft für Derks Beispiel, das verschachtelte Gegenbeispiel, sechs weitere Strukturen
+  und 300 zufällige Fehlerbäume, auch mit mehrfach verwendeten Komponenten.
+- **Anordnung:** Zweige liegen in eigenen Zeilen, eine Serie in einer Zeile, Anfang und
+  Ende auf der Mitte.
+- **Linienführung:** Kurze Verbindungen bleiben unverändert (gleicher Pfad wie vorher).
+  Lange laufen waagerecht und biegen erst vor dem Ziel ab. Waagerechte und rückwärts
+  laufende bleiben unverändert.
+
+Revert-Probe:
+
+- Alte Anordnung mit neuer Linienführung: 6 der 14 Tests schlagen fehl.
+- Neue Anordnung mit alter Linienführung: 4 der 14 Tests schlagen fehl.
+
+Beide schließen Derks Beispiel ein.
+
+Im echten Browser (Chromium, ohne sichtbares Fenster) wurden die abgeleiteten Diagramme
+für Derks Projekt und das Gegenbeispiel im Editor dargestellt und angesehen. Das Bild oben
+stammt daraus, mit hellen Farben für die Dokumentation.
+
+`npm run build` (inklusive `tsc -b`) und Oxlint erfolgreich.
