@@ -76,3 +76,11 @@ Monotonieprüfung in `selectTab` steckt jetzt in `leaveBdd`.
 Revert-Probe: Mit dem bisherigen `App.tsx` schlagen 2 der 3 Oberflächentests fehl. Der dritte
 prüft nur, dass nichts gesperrt wird. 504 Tests in 48 Dateien bestanden, Build und Oxlint
 erfolgreich.
+
+## Nachtrag: Codex-Review PR #126
+
+**Ziel mit mehreren TOP-Elementen:** Ein Fehlerbaum mit zwei unverbundenen Elementen konnte ohne Rückfrage überschrieben werden, etwa nach einem Import. `faultTreeExpression` wertet nur das erste TOP-Element aus. Beschrieb dieses dieselbe Funktion wie das BDD beim Betreten, ging das zweite verloren.
+
+Jetzt wird ein Ziel vor dem Funktionsvergleich auf Vollständigkeit geprüft, mit `faultTreeBlockingMessage` bzw. `rbdBlockingMessage`. Ein unvollständiges Ziel gilt als nicht passend und löst die Rückfrage aus.
+
+Neuer Test: Ventil und Pumpe 1 als unverbundene Basisereignisse, das BDD beim Betreten beschreibt nur Ventil. Gegen den alten Code schlägt der Test fehl. 505 Tests bestanden, Build und Oxlint ohne Fehler.

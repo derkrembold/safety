@@ -6,8 +6,8 @@ import { childrenOf, type LogicExpr } from '../core/logic/expr'
 import { factorExpression } from '../core/logic/factor'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
-import { deriveRbd, faultTreeExpression } from './faultTreeToRbd'
-import { bddKey, faultTreeFromGateTree, isEmptyDiagram, type LeaveTab } from './rbdToFaultTree'
+import { deriveRbd, faultTreeBlockingMessage, faultTreeExpression } from './faultTreeToRbd'
+import { bddKey, faultTreeFromGateTree, isEmptyDiagram, rbdBlockingMessage, type LeaveTab } from './rbdToFaultTree'
 
 /**
  * Fehlerbaum und Zuverlässigkeitsdiagramm aus dem BDD ableiten (#100), nach demselben
@@ -81,6 +81,10 @@ function sameFunction(a: LogicExpr, b: LogicExpr, preferred: readonly ComponentI
 
 /** Ausdruck eines Fehlerbaums oder Zuverlässigkeitsdiagramms, oder `undefined`, wenn unvollständig. */
 function targetExpression(tab: 'fehlerbaum' | 'zuverlaessigkeitsdiagramm', diagram: DiagramDocument, registry: ComponentRegistry) {
+  // Erst vollständig prüfen: `faultTreeExpression` wertet nur das erste TOP-Element aus, ein
+  // zweites, unverbundenes ginge beim Überschreiben ohne Rückfrage verloren (Codex-Review PR #126).
+  const incomplete = tab === 'fehlerbaum' ? faultTreeBlockingMessage(diagram, registry) : rbdBlockingMessage(diagram, registry)
+  if (incomplete) return undefined
   try {
     return tab === 'fehlerbaum' ? faultTreeExpression(diagram).expression : rbdFailureExpression(diagram, registry)
   } catch {

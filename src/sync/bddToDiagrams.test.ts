@@ -144,6 +144,22 @@ describe('leaveBdd (#100)', () => {
     expect(result.kind === 'derive' && result.confirm).toBeUndefined()
   })
 
+  it('fragt nach, wenn der Fehlerbaum mehrere TOP-Elemente hat (Codex-Review PR #126)', () => {
+    const onlyValve = bdd([['a', BDD_NODE, 'v'], ...ends], [['a', 'low', 'z'], ['a', 'high', 'o']])
+    const value = project()
+    // Zwei unverbundene Basisereignisse: Das erste allein beschreibt dieselbe Funktion wie das BDD beim Betreten.
+    value.diagrams.fehlerbaum = {
+      nodes: {
+        t1: { id: 't1' as never, kind: 'basicEvent', componentRef: 'v' as never },
+        t2: { id: 't2' as never, kind: 'basicEvent', componentRef: 'p1' as never },
+      },
+      edges: [], layout: {}, provenance: { origin: 'authored', stale: false },
+    }
+    const result = leaveBdd(value, onlyValve)
+    expect(result.kind === 'derive' && result.confirm).toBe(
+      'Der Fehlerbaum passt nicht zum BDD, er wurde unabhängig erstellt oder geändert. Er wird jetzt überschrieben. Fortfahren?')
+  })
+
   it('fragt für beide Ziele gemeinsam', () => {
     const value = project()
     const { fehlerbaum, zuverlaessigkeitsdiagramm } = deriveFromBdd(bdd([['a', BDD_NODE, 'v'], ...ends], [['a', 'low', 'z'], ['a', 'high', 'o']]), value.components, {})
