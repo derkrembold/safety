@@ -32,9 +32,6 @@ const terminalName: Record<string, string> = { [BDD_ZERO]: '0', [BDD_ONE]: '1' }
 const paletteKinds = [BDD_NODE, BDD_ZERO, BDD_ONE]
 const dragType = 'application/x-safety-bdd'
 const branches: BddBranch[] = ['low', 'high']
-/** Abstand der Linienbeschriftung vom Ausgang und ihr ungefährer Platzbedarf (für die Flächengröße). */
-const LABEL_GAP = 10
-const LABEL_BOX = { w: 92, h: 16 }
 
 type Pending = { nodeId: NodeId; stub: 'in' } | { nodeId: NodeId; stub: BddBranch }
 type PendingAt = Pending & { pointer: Point }
@@ -93,11 +90,6 @@ export function BddTab({ project, onChange, onParametersSave }: {
   const items: CanvasItem[] = [
     ...nodes.map(node => ({ box: bddSizeOf(node.kind), position: position(node.id) })),
     ...edgeCurves.map(({ points }) => edgeBounds(points)),
-    // Die Beschriftung „funktioniert“ ragt links über den Knoten hinaus, „ausgefallen“ rechts.
-    ...edgeCurves.map(({ branch, points: { points: [start] } }) => ({
-      box: LABEL_BOX,
-      position: { x: branch === 'low' ? start.x - LABEL_GAP - LABEL_BOX.w : start.x + LABEL_GAP, y: start.y + 6 },
-    })),
   ]
   const origin = canvasOrigin(items)
   const originRef = useRef(origin)
@@ -340,15 +332,11 @@ export function BddTab({ project, onChange, onParametersSave }: {
                 <svg className="rbd-lines" aria-label="Transitionen">
                   {edgeCurves.map(({ edge, branch, points }) => {
                     const path = edgePath(points, dx, dy)
-                    // Beschriftung neben dem Anfang der Linie, wo sie senkrecht aus dem Ausgang kommt.
-                    const start = points.points[0]
                     return <g key={edge.id} role="button" tabIndex={0}
                       aria-label={`${name(edge.from)} ${BDD_BRANCH_LABEL[branch]} nach ${name(edge.to)}`}
                       aria-pressed={selection === edge.id} onClick={() => select(edge.id)}
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(edge.id) } }}>
                       <path d={path} className="rbd-hit" /><path d={path} className={'rbd-line bdd-' + branch} />
-                      <text className="bdd-edge-label" x={start.x + dx + (branch === 'low' ? -LABEL_GAP : LABEL_GAP)} y={start.y + dy + 18}
-                        textAnchor={branch === 'low' ? 'end' : 'start'}>{BDD_BRANCH_LABEL[branch]}</text>
                     </g>
                   })}
                   {pending && (() => {

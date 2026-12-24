@@ -25,5 +25,8 @@ export default defineConfig(({ command, isPreview }) => ({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    // CSS nur als Text für src/focus.test.ts (#128, `?inline`). Normal importiertes CSS bleibt
+    // in Tests unverarbeitet und wirkt nicht auf jsdom.
+    css: { include: [/\.css\?inline$/] },
   },
 }));

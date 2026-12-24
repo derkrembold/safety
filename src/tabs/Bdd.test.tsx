@@ -83,7 +83,7 @@ describe('BDD-Editor (#4)', () => {
     expect(paletteItem('1 (ausgefallen)')).not.toHaveAttribute('aria-disabled')
   })
 
-  it('verbindet von oben nach unten, beschriftet und löscht Verbindungen', () => {
+  it('verbindet von oben nach unten, unterscheidet die Zweige ohne Beschriftung und löscht Verbindungen', () => {
     open()
     fireEvent.doubleClick(paletteItem('Knoten'))
     fireEvent.doubleClick(paletteItem('0 (funktioniert)'))
@@ -92,7 +92,10 @@ describe('BDD-Editor (#4)', () => {
     connect('Ereignis 1', 'ausgefallen', '1')
     const low = button('Ereignis 1 funktioniert nach 0')
     const high = button('Ereignis 1 ausgefallen nach 1')
-    expect(low).toHaveTextContent('funktioniert')
+    // #127: keine Textbeschriftung an den Übergängen, die Linienart unterscheidet die Zweige.
+    expect(low).toHaveTextContent('')
+    expect(high).toHaveTextContent('')
+    expect(low.querySelector('text')).toBeNull()
     expect(low.querySelector('.rbd-line')).toHaveClass('bdd-low')
     expect(high.querySelector('.rbd-line')).toHaveClass('bdd-high')
     fireEvent.click(low)
