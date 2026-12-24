@@ -38,15 +38,15 @@ export function bddOutput(branch: BddBranch, position: Point): Point {
 export const BDD_SWEEP = 56
 
 /**
- * Verbindung von einem Ausgang nach unten zum Eingang des Nachfolgers. Liegt das Ziel mehr als
- * einen Bogen tiefer, läuft die Linie erst senkrecht unter dem Ausgang hinab (`lead`) und biegt
- * erst knapp über dem Ziel ab. Dazwischen beansprucht sie also nur eine senkrechte Bahn, die
- * die Anordnung der Ableitung freihalten kann (Codex-Review PR #130). Liegt das Ziel höher oder
- * kaum tiefer, ein symmetrischer Bogen wie bisher.
+ * Verbindung von einem Ausgang nach unten zum Eingang des Nachfolgers: ein symmetrischer
+ * Bogen. Mit `lanes` (abgeleitete BDDs, `DiagramDocument.routing`) läuft eine Verbindung,
+ * deren Ziel mehr als einen Bogen tiefer liegt, erst senkrecht unter dem Ausgang hinab (`lead`)
+ * und biegt erst knapp über dem Ziel ab. Dazwischen beansprucht sie also nur eine senkrechte
+ * Bahn, die die Anordnung der Ableitung freihält (Codex-Review PR #130).
  */
-export function bddEdgeCurve(from: Point, to: Point): { readonly lead?: Point; readonly points: [Point, Point, Point, Point] } {
+export function bddEdgeCurve(from: Point, to: Point, lanes = false): { readonly lead?: Point; readonly points: [Point, Point, Point, Point] } {
   const dy = to.y - from.y
-  if (dy > BDD_SWEEP) {
+  if (lanes && dy > BDD_SWEEP) {
     const start = { x: from.x, y: to.y - BDD_SWEEP }
     const bend = BDD_SWEEP / 2
     return { lead: from, points: [start, { x: from.x, y: start.y + bend }, { x: to.x, y: to.y - bend }, to] }

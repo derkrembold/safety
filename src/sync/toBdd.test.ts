@@ -56,7 +56,7 @@ function collisions(bdd: DiagramDocument): string[] {
   const found: string[] = []
   for (const edge of bdd.edges) {
     const from = bdd.layout[edge.from]!, to = bdd.layout[edge.to]!
-    const samples = sampleEdge(bddEdgeCurve(bddOutput(edge.fromPort as 'low' | 'high', from), bddInput(bdd.nodes[edge.to]!.kind, to)), 400)
+    const samples = sampleEdge(bddEdgeCurve(bddOutput(edge.fromPort as 'low' | 'high', from), bddInput(bdd.nodes[edge.to]!.kind, to), bdd.routing === 'lanes'), 400)
     for (const node of Object.values(bdd.nodes)) {
       if (node.id === edge.from || node.id === edge.to) continue
       const box = bdd.layout[node.id]!, { w, h } = bddSizeOf(node.kind)

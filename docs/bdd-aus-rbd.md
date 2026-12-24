@@ -144,13 +144,23 @@ Suche mit Budget kann Schnittfreiheit grundsätzlich nicht zusichern.
 Damit schneidet keine Verbindung einen fremden Knoten, für jede Größe und ohne Rechenbudget.
 Der Aufwand wächst mit Zeilen mal Verbindungen.
 
-**Wirkung im Editor:** Die neue Linienführung gilt auch für selbst gezeichnete BDDs. Lange
-Verbindungen laufen dort jetzt ebenfalls erst senkrecht und biegen dann ab. Kurze sehen aus
-wie bisher.
+**Nur für abgeleitete BDDs** (Entscheidung Derk): Die senkrechte Linienführung hängt an der
+neuen optionalen Diagrammeigenschaft `routing: 'lanes'` (`DiagramDocument`).
 
-| Serie A–F | Parallelschaltung P1–P4 zwischen S und E | Selbst gezeichnetes BDD (Editor) |
-|---|---|---|
-| ![Serie](bdd-abgeleitet-84-serie.png) | ![Parallel](bdd-abgeleitet-84-parallel.png) | ![Editor](bdd-editor-lange-linien-84.png) |
+- Die Ableitung aus RBD oder Fehlerbaum setzt sie. Der Editor behält sie beim Bearbeiten,
+  etwa beim Verschieben.
+- Gespeichert und geladen wird sie mit dem Projekt, ein unbekannter Wert wird abgewiesen.
+- Selbst gezeichnete BDDs haben sie nicht und behalten den bisherigen symmetrischen Bogen.
+- Eine Kopplung an `provenance.origin` reicht nicht: Jede Bearbeitung im Editor setzt die
+  Herkunft auf „authored“. Ein abgeleitetes BDD würde dann schon beim ersten Verschieben in
+  den alten Bogen zurückfallen.
+
+Ändert sich RBD oder Fehlerbaum, wird das BDD wie bisher beim Verlassen des Reiters neu
+abgeleitet und erhält wieder freie Wege.
+
+| Serie A–F | Parallelschaltung P1–P4 zwischen S und E |
+|---|---|
+| ![Serie](bdd-abgeleitet-84-serie.png) | ![Parallel](bdd-abgeleitet-84-parallel.png) |
 
 **Neue Tests** (`src/sync/toBdd.test.ts`):
 
@@ -158,7 +168,13 @@ wie bisher.
 - Zehn parallele Blöcke zwischen S und E, Kanten paarweise angelegt, wie im Review.
 - Serie aus 40 Blöcken und 60 zufällige tiefe Strukturen mit 12 Komponenten (BDDs mit über
   30 Knoten). Freie Wege und keine Überlappung.
+- Oberfläche (`src/sync/toBdd.integration.test.tsx`): Ein abgeleitetes BDD zeichnet lange
+  Verbindungen senkrecht mit Bogen, auch nach dem Verschieben eines Knotens. Ein selbst
+  gezeichnetes BDD behält den symmetrischen Bogen. Gegenproben: Mit „immer senkrecht“ schlägt
+  der zweite Test fehl, mit „nie senkrecht“ der erste.
+- Speichern (`src/core/serialization.test.ts`): `routing` bleibt erhalten, fehlt bei selbst
+  gezeichneten BDDs, ein unbekannter Wert wird abgewiesen.
 
 Die 600 Zufalls-BDDs der ersten Runde laufen weiter. Gegen die Fassung der ersten Runde
-schlagen alle drei neuen Tests fehl. 535 Tests in 52 Dateien bestanden, Build und Oxlint
+schlagen die drei neuen Ableitungstests fehl. 539 Tests in 52 Dateien bestanden, Build und Oxlint
 ohne Fehler.

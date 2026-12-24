@@ -193,7 +193,7 @@ export function deriveBddDiagram(bdd: Bdd, derivedFrom: DiagramTab, previous?: D
   const edges: Edge[] = links.map(({ branch, from, to }) => ({
     id: newEdgeId(), from: ids.get(from)!, to: ids.get(to)!, fromPort: branch, toPort: 'top',
   }))
-  return { ...base, nodes, edges, layout }
+  return { ...base, nodes, edges, layout, routing: 'lanes' }
 }
 
 /** Abstand, den eine senkrechte Bahn zu fremden Knoten mindestens hält. */

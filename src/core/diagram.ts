@@ -92,6 +92,13 @@ export interface DiagramDocument<TKind extends string = string> {
   readonly layout: Readonly<Record<string, Point>>
   /** Optional so that project files written before comments existed stay valid. */
   readonly annotations?: Readonly<Record<string, Annotation>>
+  /**
+   * Linienführung im BDD (#84, PR #130): `lanes` für abgeleitete BDDs. Lange Verbindungen
+   * laufen senkrecht und biegen erst über dem Ziel ab, die Ableitung hält ihre Bahnen frei.
+   * Fehlt das Feld, gilt der symmetrische Bogen, so bleiben selbst gezeichnete BDDs wie sie sind.
+   * Das Bearbeiten im Editor behält das Feld.
+   */
+  readonly routing?: 'lanes'
   readonly provenance: Provenance
 }
 

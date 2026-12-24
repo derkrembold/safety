@@ -229,3 +229,20 @@ describe('parseProject', () => {
     expect(Object.keys(restored.components)).toEqual(Object.keys(project.components))
   })
 })
+
+describe('Linienführung im BDD (#84, PR #130)', () => {
+  it('speichert und lädt `routing: lanes` und lässt es bei selbst gezeichneten BDDs weg', () => {
+    const project = sharedSensorProject()
+    const withLanes = setDiagram(project, 'bdd', { ...emptyDiagram('derived'), routing: 'lanes' })
+    expect(fromJSON(toJSON(withLanes)).diagrams.bdd!.routing).toBe('lanes')
+    const without = setDiagram(project, 'bdd', emptyDiagram())
+    expect(fromJSON(toJSON(without)).diagrams.bdd).not.toHaveProperty('routing')
+  })
+
+  it('weist einen unbekannten Wert zurück', () => {
+    const raw = JSON.parse(toJSON(setDiagram(sharedSensorProject(), 'bdd', { ...emptyDiagram(), routing: 'lanes' })))
+    raw.diagrams.bdd.routing = 'diagonal'
+    expect(() => parseProject(raw)).toThrow(ProjectFormatError)
+  })
+})
+

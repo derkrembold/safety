@@ -84,7 +84,7 @@ export function BddTab({ project, onChange, onParametersSave }: {
     const target = diagram.nodes[edge.to]
     if (!diagram.nodes[edge.from] || !target) return []
     const branch: BddBranch = edge.fromPort === 'high' ? 'high' : 'low'
-    const points = bddEdgeCurve(bddOutput(branch, position(edge.from)), bddInput(target.kind, position(edge.to)))
+    const points = bddEdgeCurve(bddOutput(branch, position(edge.from)), bddInput(target.kind, position(edge.to)), diagram.routing === 'lanes')
     return [{ edge, branch, points }]
   })
   const items: CanvasItem[] = [
@@ -346,7 +346,7 @@ export function BddTab({ project, onChange, onParametersSave }: {
                       ? bddInput(node.kind, position(node.id))
                       : bddOutput(pending.stub, position(node.id))
                     const [from, to] = pending.stub === 'in' ? [pending.pointer, anchor] : [anchor, pending.pointer]
-                    return <path className="rbd-line pending" d={edgePath(bddEdgeCurve(from, to), dx, dy)} />
+                    return <path className="rbd-line pending" d={edgePath(bddEdgeCurve(from, to, diagram.routing === 'lanes'), dx, dy)} />
                   })()}
                 </svg>
                 {nodes.map(node => {
