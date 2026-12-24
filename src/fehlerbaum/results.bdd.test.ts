@@ -121,3 +121,27 @@ describe('Ergebnisse aus dem BDD (#99)', () => {
     expect(checked).toBe(1000)
   })
 })
+
+describe('Ungültige BDDs aus Dateien (Codex-Review PR #102)', () => {
+  const registry = { a: { id: 'a' as never, name: 'A', failureRate: 1e-4 }, b: { id: 'b' as never, name: 'B', failureRate: 1e-4 }, c: { id: 'c' as never, name: 'C', failureRate: 1e-4 } }
+  it('lehnt einen mehrfach belegten Ausgang ab, unabhängig von der Kantenreihenfolge', () => {
+    for (const order of [['z', 'o'], ['o', 'z']]) {
+      const diagram = bdd([['k', BDD_NODE, 'a'], ...ends], [['k', 'low', 'z'], ['k', 'high', order[0]!], ['k', 'high', order[1]!]])
+      expect(() => buildBddFromBddDiagram(diagram, registry)).toThrow('Der Ausgang „ausgefallen“ von „A“ ist mehrfach verbunden.')
+    }
+  })
+  it('lehnt einen getrennten Kreis ab', () => {
+    const diagram = bdd([['ka', BDD_NODE, 'a'], ['kb', BDD_NODE, 'b'], ['kc', BDD_NODE, 'c'], ...ends],
+      [['ka', 'low', 'z'], ['ka', 'high', 'o'], ['kb', 'low', 'z'], ['kb', 'high', 'kc'], ['kc', 'low', 'z'], ['kc', 'high', 'kb']])
+    expect(() => buildBddFromBddDiagram(diagram, registry)).toThrow('Das BDD enthält einen Kreis.')
+  })
+  it('lehnt eine Verbindung aus einem Endknoten ab (sonst hinge kb an keiner Wurzel)', () => {
+    const diagram = bdd([['ka', BDD_NODE, 'a'], ['kb', BDD_NODE, 'b'], ...ends],
+      [['ka', 'low', 'z'], ['ka', 'high', 'o'], ['kb', 'low', 'z'], ['kb', 'high', 'o'], ['z', 'low', 'kb']])
+    expect(() => buildBddFromBddDiagram(diagram, registry)).toThrow('Ein Endknoten hat eine ausgehende Verbindung.')
+  })
+  it('lehnt eine Verbindung ohne gültigen Ausgang ab', () => {
+    const diagram = bdd([['ka', BDD_NODE, 'a'], ...ends], [['ka', 'low', 'z'], ['ka', 'high', 'o'], ['ka', 'side' as Branch, 'o']])
+    expect(() => buildBddFromBddDiagram(diagram, registry)).toThrow('Eine Verbindung von „A“ hat keinen gültigen Ausgang.')
+  })
+})

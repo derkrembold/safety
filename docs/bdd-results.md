@@ -56,3 +56,24 @@ einen eigenen Status hat.
 Revert-Probe: Ohne Ergebnisbereich, BDD-Adapter und Ausgang im Schlüssel schlagen 8 der 9
 neuen Tests fehl. Der übrige prüft die Wahrheitstafel direkt am neuen Übersetzer. 485 Tests
 in 46 Dateien bestanden, Build und Oxlint erfolgreich.
+
+## Nachtrag: Codex-Review von PR #102
+
+Beide Befunde betreffen Dateien, die der Editor selbst nie erzeugt, die sich aber importieren
+lassen. In beiden Fällen entstanden Zahlen für ein ungültiges BDD.
+
+1. **[P2] Mehrfach belegter Ausgang:** Bei zwei „ausgefallen“-Verbindungen eines Knotens
+   entschied die Reihenfolge in der Datei über das Ergebnis (F = 0,16 oder 0). Jetzt meldet
+   `buildBddFromBddDiagram()`: „Der Ausgang „ausgefallen“ von „A“ ist mehrfach verbunden.“
+2. **[P2] Getrennter Kreis:** Zwei Knoten, die über „ausgefallen“ aufeinander zeigen, blieben
+   unentdeckt, weil nur die Wurzel kompiliert wurde. Jetzt wird das ganze Diagramm auf Kreise
+   geprüft („Das BDD enthält einen Kreis.“).
+
+Außerdem werden Verbindungen aus einem Endknoten und Verbindungen ohne gültigen Ausgang
+(weder `low` noch `high`) abgelehnt. Kreisfrei, mit genau einer Wurzel und nur mit Ausgängen
+an Knoten hängt damit jeder Knoten an der Wurzel. Eine eigene Erreichbarkeitsprüfung ist
+daher nicht nötig.
+
+Tests: mehrfach belegter Ausgang in beiden Reihenfolgen, getrennter Kreis, Verbindung aus
+einem Endknoten, ungültiger Ausgang. Mit dem vorherigen Stand schlagen alle vier fehl.
+489 Tests in 46 Dateien bestanden, Build und Oxlint erfolgreich.

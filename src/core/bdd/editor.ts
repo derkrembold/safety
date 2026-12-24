@@ -280,9 +280,19 @@ export function buildBddFromBddDiagram(diagram: DiagramDocument, registry: Reado
   const hasParent = new Set<string>()
   for (const edge of diagram.edges) {
     if (!diagram.nodes[edge.from] || !diagram.nodes[edge.to]) continue
-    branchOf.set(`${edge.from}:${edge.fromPort}`, edge.to)
+    // Aus einer Datei kann alles kommen; der Editor erzeugt nichts davon (Codex-Review PR #102).
+    if (diagram.nodes[edge.from]!.kind !== BDD_NODE) throw new Error('Ein Endknoten hat eine ausgehende Verbindung.')
+    if (edge.fromPort !== 'low' && edge.fromPort !== 'high') {
+      throw new Error(`Eine Verbindung von „${label(edge.from)}“ hat keinen gültigen Ausgang.`)
+    }
+    const key = `${edge.from}:${edge.fromPort}`
+    if (branchOf.has(key)) {
+      throw new Error(`Der Ausgang „${BDD_BRANCH_LABEL[edge.fromPort]}“ von „${label(edge.from)}“ ist mehrfach verbunden.`)
+    }
+    branchOf.set(key, edge.to)
     hasParent.add(edge.to)
   }
+  if (findCycle(diagram)) throw new Error('Das BDD enthält einen Kreis.')
   const nodes = Object.values(diagram.nodes)
   const unknown = nodes.find(node => node.kind !== BDD_NODE && !isBddTerminal(node.kind))
   if (unknown) throw new Error(`Unbekanntes Element „${unknown.kind}“.`)
@@ -309,6 +319,8 @@ export function buildBddFromBddDiagram(diagram: DiagramDocument, registry: Reado
     throw error
   }
   if (!compiled) throw new Error('Das BDD enthält einen Kreis.')
+  // Kreisfrei, nur Knoten haben Ausgänge und es gibt genau eine Wurzel: damit hängt jeder
+  // Knoten an ihr (jeder andere hat einen Vorgänger, und die Kette endet an der Wurzel).
   const { manager, root, components } = compiled
   const violation = manager.violation(root)
   if (violation) {
