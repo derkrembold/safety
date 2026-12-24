@@ -6,7 +6,6 @@
 .bdd .bdd-terminal .rbd-block { font-weight: 700; font-size: 1.1rem; }
 /* „funktioniert“ gestrichelt, „ausgefallen“ durchgezogen (übliche BDD-Darstellung). */
 .rbd-line.bdd-low { stroke-dasharray: 6 4; }
-.bdd-edge-label { fill: var(--text); stroke: none; font-size: 11px; pointer-events: none; }
 .bdd-palette-branch { stroke: var(--text-h); stroke-width: 1.5; }
 .bdd-palette-branch.low { stroke-dasharray: 3 2; }
 .bdd-palette-text { fill: var(--text-h); font-size: 13px; font-weight: 700; }

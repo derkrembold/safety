@@ -112,6 +112,16 @@ code {
   outline-offset: 2px;
 }
 
+/*
+ * Kein Rahmen beim Anklicken (#128): Chromium zeichnet für fokussierte SVG-Elemente mit
+ * tabindex (Elemente, Verbindungen, Anschlüsse in allen drei Editoren) bei jedem Fokus einen
+ * hellen Standardrahmen, auch nach Mausklick. Die Auswahl-Hervorhebung genügt dort. Der
+ * Tastaturfokus oben (:focus-visible) bleibt.
+ */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;

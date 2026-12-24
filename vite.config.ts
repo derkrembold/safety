@@ -25,5 +25,7 @@ export default defineConfig(({ command, isPreview }) => ({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    // Nur die globale CSS-Datei verarbeiten, damit src/focus.test.ts ihre Fokusregeln lesen kann (#128).
+    css: { include: [/src\/index\.css/] },
   },
 }));
