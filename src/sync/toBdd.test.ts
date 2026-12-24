@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyProject, type ComponentDefinition, type Project } from '../core'
 import { bddFailureProbability, buildBddFromDiagram, buildBddFromRbdDiagram } from '../core/bdd'
-import { BDD_NODE, BDD_ONE, BDD_ZERO, bddMonotonicity, buildBddFromBddDiagram } from '../core/bdd/editor'
+import { BDD_NODE, BDD_ONE, BDD_ZERO, bddEdgePoints, bddInput, bddMonotonicity, bddOutput, bddSizeOf, buildBddFromBddDiagram } from '../core/bdd/editor'
+import { sampleEdge } from '../shared/rbdGeometry'
 import { emptyDiagram, type DiagramDocument } from '../core/diagram'
 import { asComponentId, asEdgeId, asNodeId, type ComponentId } from '../core/ids'
 import type { GateTree } from '../core/logic/factor'
@@ -46,6 +47,37 @@ function shape(bdd: DiagramDocument, project: Project): string {
   return text(root)
 }
 
+
+/**
+ * Verbindungen, die einen fremden Knoten schneiden, als „Quelle→Ziel durch X“ (Codex-Review
+ * PR #130). Geprüft wird die gezeichnete Kurve gegen das Rechteck jedes anderen Knotens.
+ */
+function collisions(bdd: DiagramDocument): string[] {
+  const found: string[] = []
+  for (const edge of bdd.edges) {
+    const from = bdd.layout[edge.from]!, to = bdd.layout[edge.to]!
+    const samples = sampleEdge({ points: bddEdgePoints(bddOutput(edge.fromPort as 'low' | 'high', from), bddInput(bdd.nodes[edge.to]!.kind, to)) }, 400)
+    for (const node of Object.values(bdd.nodes)) {
+      if (node.id === edge.from || node.id === edge.to) continue
+      const box = bdd.layout[node.id]!, { w, h } = bddSizeOf(node.kind)
+      if (samples.some(p => p.x > box.x && p.x < box.x + w && p.y > box.y && p.y < box.y + h)) {
+        found.push(`${edge.from}→${edge.to} durch ${node.id}`)
+      }
+    }
+  }
+  return found
+}
+
+function overlaps(bdd: DiagramDocument): number {
+  const boxes = Object.values(bdd.nodes).map(node => ({ ...bdd.layout[node.id]!, ...bddSizeOf(node.kind) }))
+  let count = 0
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i]!, b = boxes[j]!
+    if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) count++
+  }
+  return count
+}
+
 describe('BDD aus dem Zuverlässigkeitsdiagramm (#84)', () => {
   it('Serie: A fällt aus oder, wenn A funktioniert, B', () => {
     const project = derived(leaveRbd(rbd('A>B'), undefined))
@@ -82,6 +114,18 @@ describe('BDD aus dem Zuverlässigkeitsdiagramm (#84)', () => {
     for (const node of Object.values(bdd.nodes)) if (node.kind === BDD_NODE) rows.set(node.componentRef!, (rows.get(node.componentRef!) ?? new Set()).add(y(node.id)))
     for (const ys of rows.values()) expect(ys.size).toBe(1)
     expect(bdd.edges.every(edge => edge.toPort === 'top' && (edge.fromPort === 'low' || edge.fromPort === 'high'))).toBe(true)
+  })
+
+  it('freie Wege: Serie aus vier Blöcken, keine Verbindung läuft durch einen fremden Knoten', () => {
+    const bdd = derived(leaveRbd(rbd('A>B B>C C>D'), undefined)).diagrams.bdd!
+    expect(collisions(bdd)).toEqual([])
+    expect(overlaps(bdd)).toBe(0)
+  })
+
+  it('freie Wege: Parallelschaltung aus vier Blöcken (dual zur Serie)', () => {
+    const bdd = derived(leaveRbd(rbd('S>A S>B S>C S>D A>E B>E C>E D>E'), undefined)).diagrams.bdd!
+    expect(collisions(bdd)).toEqual([])
+    expect(overlaps(bdd)).toBe(0)
   })
 
   it('das abgeleitete BDD ist gültig, monoton und lässt sich unverändert verlassen', () => {
@@ -182,7 +226,7 @@ describe('BDD aus dem Fehlerbaum (#84)', () => {
 })
 
 describe('dieselbe Funktion für 300 zufällige Strukturen (#84)', () => {
-  it('BDD aus Fehlerbaum und aus Zuverlässigkeitsdiagramm haben die Ausfallwahrscheinlichkeit der Quelle', () => {
+  it('BDD aus Fehlerbaum und aus Zuverlässigkeitsdiagramm haben die Ausfallwahrscheinlichkeit der Quelle und freie Wege', () => {
     let state = 11
     const random = (k: number) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 2147483648 * k) }
     const ids = ['V0', 'V1', 'V2', 'V3', 'V4', 'V5'] as ComponentId[]
@@ -190,6 +234,7 @@ describe('dieselbe Funktion für 300 zufällige Strukturen (#84)', () => {
     const gate = (depth: number): GateTree => depth === 0 || random(3) === 0
       ? { kind: 'event', component: ids[random(ids.length)]! }
       : { kind: random(2) ? 'or' : 'and', children: Array.from({ length: 2 + random(2) }, () => gate(depth - 1)) }
+    const bad: unknown[] = []
     for (let round = 0; round < 300; round++) {
       const project = { ...createEmptyProject('Zufall'), components: Object.fromEntries(ids.map(id => [id, { id, name: id, failureRate: 1e-4 }])) }
       project.diagrams.fehlerbaum = faultTreeFromGateTree(gate(3), project.components, { ...emptyDiagram(), provenance: { origin: 'authored', stale: false } })
@@ -204,6 +249,11 @@ describe('dieselbe Funktion für 300 zufällige Strukturen (#84)', () => {
       const fromRbd = leaveRbd(withRbd, undefined)
       if (fromRbd.kind !== 'derive') throw new Error(fromRbd.kind)
       expect(bddFailureProbability(buildBddFromBddDiagram(fromRbd.project.diagrams.bdd!, project.components), q)).toBeCloseTo(expected, 12)
+      for (const bdd of [fromTree.project.diagrams.bdd!, fromRbd.project.diagrams.bdd!]) {
+        const c = collisions(bdd).length; if (c) bad.push([round, Object.keys(bdd.nodes).length, c])
+        expect(overlaps(bdd)).toBe(0)
+      }
     }
+    expect(bad).toEqual([])
   })
 })

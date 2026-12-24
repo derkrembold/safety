@@ -24,9 +24,8 @@ jetzt durchgehend: Der aktive Reiter ist die Quelle, die beiden anderen werden a
   - innerhalb einer Zeile in der Reihenfolge einer Tiefensuche vom ersten Knoten aus
     (erst „funktioniert“), zentriert zur breitesten Zeile.
 
-  Jede Verbindung führt dadurch nach unten. Die Anordnung ist bewusst schlicht. Bei kleinen
-  Modellen stehen die Knoten untereinander, und eine lange Linie zu „1“ läuft dicht an den
-  Knoten darunter vorbei.
+  Jede Verbindung führt dadurch nach unten. Danach werden die Wege freigeräumt, siehe
+  Nachtrag.
 - **Leeres Quelldiagramm:** ergibt ein leeres BDD.
 - **Kommentare** auf der BDD-Fläche bleiben erhalten.
 - **Herkunft:** `provenance.derivedFrom` nennt die Quelle.
@@ -84,3 +83,41 @@ Revert-Probe:
 - Mit dem `rbdToFaultTree.ts` von master schlägt der Oberflächentest fehl.
 
 530 Tests in 52 Dateien bestanden, Build und Oxlint ohne Fehler.
+
+## Nachtrag: Codex-Review PR #130
+
+**Befund:** Bei einer Serie A → B → C → D lief die Verbindung von A nach 1 durch den Kreis
+von B. Codex hat rund 6,5 px Überdeckung gemessen.
+
+**Lösung: Wege freiräumen** (`clearPaths` in `src/sync/bddFunction.ts`). Nach dem Grundraster
+wird jede gezeichnete Verbindungskurve (`bddEdgePoints`, wie im Editor) gegen alle fremden
+Knoten geprüft, mit 8 px Mindestabstand. Gibt es Treffer, rückt ein beteiligter Knoten auf
+einen freien Platz seiner Zeile. Beteiligt sind das Hindernis und die beiden Enden der
+Verbindung. Gewählt wird der Platz, der die Zahl der Treffer am stärksten senkt, das Raster
+hat halbe Spaltenbreiten. Hilft keine einzelne Verschiebung, werden zwei Knoten zugleich
+verschoben, sofern höchstens 12 Knoten beteiligt sind. Es wird nur verschoben, wenn die Zahl
+sinkt, deshalb endet die Suche immer.
+
+**Rechenbudget:** Die Suche hat ein festes Budget in geprüften Linienpunkten. Ein Zähler
+statt einer Uhr hält das Ergebnis reproduzierbar. Gemessen: höchstens etwa 30 ms bei
+zufälligen BDDs bis 56 Knoten, 11 ms bei 82 Knoten. Eine einfachere Ausweichregel hatte
+bei der Parallelschaltung gependelt. Eine Version ohne Budget brauchte bei 45 Knoten
+9,5 s.
+
+**Ergebnis:** Keine Verbindung läuft mehr durch einen fremden Knoten. Verbindungen dürfen
+sich weiterhin gegenseitig kreuzen. Am Eingang von 0 und 1 laufen mehrere Linien zusammen,
+weil es jedes Terminal nur einmal gibt.
+
+![Serie A → B → C → D nach dem Freiräumen](bdd-abgeleitet-84-serie.png)
+
+**Neue Tests** (`src/sync/toBdd.test.ts`). Die Prüfung tastet jede gezeichnete Kurve mit
+400 Punkten ab und prüft sie gegen das Rechteck jedes fremden Knotens. Zusätzlich darf sich
+kein Knoten mit einem anderen überlappen.
+
+- Serie aus vier Blöcken: keine Überschneidung.
+- Parallelschaltung aus vier Blöcken: keine Überschneidung.
+- Die 300 zufälligen Strukturen prüfen jetzt auch freie Wege und Überlappungsfreiheit, je für
+  das BDD aus dem Fehlerbaum und das aus dem RBD, also 600 BDDs.
+
+Mit der vorigen Anordnung schlagen alle drei fehl. 532 Tests bestanden, Build und Oxlint
+ohne Fehler.
