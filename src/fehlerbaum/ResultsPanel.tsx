@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Project } from '../core'
 import { appLogger } from '../debug/appLogger'
-import { calculateResults, formatValue, resultsKey, silBand, type Results, type ResultsTab, type Value } from './results'
+import { calculateResults, diagramLabel as diagramLabelOf, formatValue, resultsKey, silBand, type Results, type ResultsTab, type Value } from './results'
 import './ResultsPanel.css'
 
 function NumberValue({ result }: { result: Value }) {
@@ -29,8 +29,8 @@ export function ResultsPanel({ project, tab = 'fehlerbaum', onResults }: Results
   const key = resultsKey(project, tab)
   const stale = snapshot !== undefined && snapshot.key !== key
   const data = snapshot?.data
-  const diagramLabel = tab === 'fehlerbaum' ? 'Fehlerbaum' : 'Zuverlässigkeitsdiagramm'
-  const actionPrefix = tab === 'fehlerbaum' ? 'fault-tree' : 'rbd'
+  const diagramLabel = diagramLabelOf(tab)
+  const actionPrefix = tab === 'fehlerbaum' ? 'fault-tree' : tab === 'bdd' ? 'bdd' : 'rbd'
   const noFailureMessage = tab === 'fehlerbaum' ? 'TOP tritt ohne Komponentenausfall ein.' : 'Das System fällt ohne Komponentenausfall aus.'
   const componentTableSummary = tab === 'fehlerbaum' ? 'Eingangsereignisse' : 'Komponenten'
   useEffect(() => { onResults?.(data?.probes, stale) }, [data, stale, onResults])
