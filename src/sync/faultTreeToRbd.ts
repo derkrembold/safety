@@ -78,7 +78,7 @@ export function faultTreeBlockingMessage(diagram: DiagramDocument, registry: Com
 }
 
 /** The fault tree's failure expression, with probes passed through and components shared. */
-function faultTreeExpression(diagram: DiagramDocument): { expression: LogicExpr; order: ComponentId[] } {
+export function faultTreeExpression(diagram: DiagramDocument): { expression: LogicExpr; order: ComponentId[] } {
   const top = listNodes(diagram).find(node => !diagram.edges.some(edge => edge.to === node.id))!
   const variables = new Map<ComponentId, LogicExpr>()
   const order: ComponentId[] = []
