@@ -25,7 +25,8 @@ export default defineConfig(({ command, isPreview }) => ({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
-    // Nur die globale CSS-Datei verarbeiten, damit src/focus.test.ts ihre Fokusregeln lesen kann (#128).
-    css: { include: [/src\/index\.css/] },
+    // CSS nur als Text für src/focus.test.ts (#128, `?inline`). Normal importiertes CSS bleibt
+    // in Tests unverarbeitet und wirkt nicht auf jsdom.
+    css: { include: [/\.css\?inline$/] },
   },
 }));

@@ -64,3 +64,44 @@ Tastaturregel aus #20. Damit der Test die CSS-Datei lesen kann, verarbeitet Vite
 Test für die neue Regel fehl.
 
 Gesamt: 507 Tests in 49 Dateien bestanden, Build und Oxlint ohne Fehler.
+
+## Nachtrag: Codex-Review PR #129
+
+**Tests über die Oberfläche je Editor** (`src/focus.integration.test.tsx`). In Fehlerbaum,
+Zuverlässigkeitsdiagramm und BDD wird mit dem echten CSS aller Dateien geprüft:
+
+- **Mausklick:** Das Element ist ausgewählt und fokussiert, hat aber keinen Rahmen.
+- **Tastatur:** Nach einem Tab-Tastendruck zeigt dasselbe Element den Rahmen
+  `2px solid` in Akzentfarbe.
+
+Die Tests sind möglich, weil jsdom die Heuristik für `:focus-visible` nachbildet: Nach einer
+Zeigereingabe trifft sie nicht zu, nach einer Tastatureingabe schon. Chromiums
+Standardrahmen fehlt in jsdom. Der Test stellt ihn deshalb mit minimaler Spezifität vor das
+App-CSS, sodass jede App-Regel ihn überstimmt, wie im Browser.
+
+Gegenproben:
+
+- Mit dem CSS von master schlagen alle drei Editor-Tests fehl.
+- Mit einer eingeschleusten Editorregel `.rbd-lines g:focus { outline: … }` bzw.
+  `.rbd-lines g:focus-visible { outline: none }` schlagen die RBD- und BDD-Tests sowie die
+  statischen Prüfungen fehl.
+
+**Statische Prüfung über alle CSS-Dateien** (`src/focus.test.ts`):
+
+- Keine Regel setzt bei bloßem `:focus` einen Rahmen.
+- Keine Regel schaltet den Tastaturrahmen ab.
+
+Vitest verarbeitet dafür CSS nur bei ausdrücklichem `?inline`-Import (`test.css.include` in
+`vite.config.ts`). Normal importiertes CSS bleibt in den übrigen Tests wirkungslos. Ein
+Versuch, alles CSS zu verarbeiten, hat drei bestehende Tests gebrochen.
+
+**Firefox und Edge** sind auf dem Entwicklungsrechner nicht installiert. Die Prüfung dort
+steht noch aus und erfolgt von Hand. Erwartung:
+
+- **Edge** verwendet dieselbe Engine wie Chromium und sollte sich gleich verhalten.
+- **Firefox** zeichnet seinen Standardrahmen nur bei `:focus-visible`. Dort war vermutlich
+  nie ein Rahmen beim Klicken zu sehen. Die neue Regel ändert für Firefox nichts.
+
+**Aufräumen:** veralteten Kommentar zur Beschriftungsfläche in `Bdd.tsx` entfernt.
+
+513 Tests in 50 Dateien bestanden, Build und Oxlint ohne Fehler.

@@ -32,7 +32,6 @@ const terminalName: Record<string, string> = { [BDD_ZERO]: '0', [BDD_ONE]: '1' }
 const paletteKinds = [BDD_NODE, BDD_ZERO, BDD_ONE]
 const dragType = 'application/x-safety-bdd'
 const branches: BddBranch[] = ['low', 'high']
-/** Abstand der Linienbeschriftung vom Ausgang und ihr ungefährer Platzbedarf (für die Flächengröße). */
 
 type Pending = { nodeId: NodeId; stub: 'in' } | { nodeId: NodeId; stub: BddBranch }
 type PendingAt = Pending & { pointer: Point }
