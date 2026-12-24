@@ -138,8 +138,14 @@ export function deriveFaultTree(
     provenance: { origin: 'derived', derivedFrom: RBD, stale: false },
   }
   if (isEmptyDiagram(rbd)) return base
+  return faultTreeFromGateTree(rbdGateTree(rbd, registry, maxElements), registry, base)
+}
 
-  const tree = rbdGateTree(rbd, registry, maxElements)
+/**
+ * Lays out an OR/AND tree as a fault tree with TOP at the top. Shared by the derivation
+ * from the block diagram and from the BDD (#100).
+ */
+export function faultTreeFromGateTree(tree: GateTree, registry: ComponentRegistry, base: DiagramDocument): DiagramDocument {
   const nodes: Record<string, DiagramNode> = Object.create(null)
   const edges: Edge[] = []
   const layout: Record<string, Point> = Object.create(null)
@@ -195,7 +201,7 @@ export function deriveFaultTree(
  * function, so equal keys mean equal functions. Numbered in a fixed DFS
  * order instead of nested strings, which would grow exponentially on shared nodes.
  */
-function bddKey(bdd: Bdd): string {
+export function bddKey(bdd: Bdd): string {
   const number = new Map<number, number>([[0, 0], [1, 1]])
   const rows: string[] = []
   const stack = [{ index: bdd.root, expanded: false }]
@@ -214,7 +220,7 @@ function bddKey(bdd: Bdd): string {
   return `${number.get(bdd.root)}|${rows.join(';')}`
 }
 
-function functionKey(build: () => Bdd): string | undefined {
+export function functionKey(build: () => Bdd): string | undefined {
   try {
     return bddKey(build())
   } catch {

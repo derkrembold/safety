@@ -14,8 +14,8 @@ import { DebugControls } from './debug/DebugControls'
 import { CommandPalette } from './shell/CommandPalette'
 import { ShortcutsOverview } from './shell/ShortcutsOverview'
 import type { Command } from './shell/commands'
-import { emptyDiagram, type DiagramDocument } from './core/diagram'
-import { BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage } from './core/bdd/editor'
+import type { DiagramDocument } from './core/diagram'
+import { leaveBdd } from './sync/bddToDiagrams'
 import { leaveRbd } from './sync/rbdToFaultTree'
 import { leaveFaultTree } from './sync/faultTreeToRbd'
 
@@ -37,6 +37,7 @@ function App() {
   const enteredRbd = useRef<DiagramDocument | undefined>(undefined)
   /** Same for the fault tree, which is the tab the app starts in (#85). */
   const enteredFehlerbaum = useRef<DiagramDocument | undefined>(undefined)
+  const enteredBdd = useRef<DiagramDocument | undefined>(undefined)
   const handleTreeChange = useCallback((tree: FaultTree) => {
     setProject((current) => tree.toProject(current))
   }, [])
@@ -59,34 +60,22 @@ function App() {
     appLogger.logAction('project-parameters-updated', { details: { ...parameters } })
   }
   /**
-   * Konzept.md (#58, #85): the active tab is the source. Leaving the block diagram or the
-   * fault tree after a content change derives the other one; an incomplete diagram cannot
+   * Konzept.md (#58, #85, #100): the active tab is the source. Leaving the block diagram or
+   * the fault tree after a content change derives the other one, leaving the BDD derives both; an incomplete diagram cannot
    * be left, and overwriting a target that does not match needs confirmation.
    */
   function selectTab(next: TabId) {
     if (next === activeTab) return
     let nextProject = project
-    if (activeTab === 'bdd') {
-      // Kein NOT im BDD: ein importiertes, nicht monotones BDD lässt sich nicht verlassen
-      // (Codex-Review PR #98). Im Editor verhindert das schon das Verbinden.
-      const check = bddMonotonicity(project.diagrams.bdd ?? emptyDiagram())
-      if (check.kind !== 'monotone') {
-        // Auch ein Abbruch am Limit sperrt: ungeprüft gilt nicht als bestanden (Codex-Nachprüfung PR #98).
-        const message = check.kind === 'violation'
-          ? bddMonotonicityMessage(project.components[check.component]?.name ?? check.component)
-          : BDD_TOO_LARGE_MESSAGE
-        setSwitchMessage(`Reiterwechsel nicht möglich. ${message}`)
-        appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message } })
-        return
-      }
-    }
     const leaving = activeTab === 'zuverlaessigkeitsdiagramm'
-      ? { result: leaveRbd(project, enteredRbd.current), target: 'fehlerbaum' as const }
+      ? { result: leaveRbd(project, enteredRbd.current), targets: ['fehlerbaum'] as const }
       : activeTab === 'fehlerbaum'
-        ? { result: leaveFaultTree(project, enteredFehlerbaum.current), target: 'zuverlaessigkeitsdiagramm' as const }
-        : undefined
-    if (leaving) {
-      const { result, target } = leaving
+        ? { result: leaveFaultTree(project, enteredFehlerbaum.current), targets: ['zuverlaessigkeitsdiagramm'] as const }
+        // #100: das BDD leitet beide anderen Diagramme ab (und sperrt wie bisher bei Negation, #4).
+        : { result: leaveBdd(project, enteredBdd.current), targets: ['fehlerbaum', 'zuverlaessigkeitsdiagramm'] as const }
+    {
+      const { result, targets } = leaving
+      const target = targets.join('+')
       if (result.kind === 'blocked') {
         setSwitchMessage(`Reiterwechsel nicht möglich. ${result.message}`)
         appLogger.logAction('tab-switch-blocked', { details: { from: activeTab, to: next, message: result.message } })
@@ -104,17 +93,20 @@ function App() {
         }
         nextProject = result.project
         setProject(nextProject)
-        const derived = nextProject.diagrams[target]!
-        appLogger.logAction('diagram-derived', {
-          nodeIds: Object.values(derived.nodes).map((node) => node.id),
-          componentIds: [...new Set(Object.values(derived.nodes).flatMap((node) => node.componentRef ?? []))],
-          details: { from: activeTab, to: target, nodes: Object.keys(derived.nodes).length, edges: derived.edges.length },
-        })
+        for (const tab of targets) {
+          const derived = nextProject.diagrams[tab]!
+          appLogger.logAction('diagram-derived', {
+            nodeIds: Object.values(derived.nodes).map((node) => node.id),
+            componentIds: [...new Set(Object.values(derived.nodes).flatMap((node) => node.componentRef ?? []))],
+            details: { from: activeTab, to: tab, nodes: Object.keys(derived.nodes).length, edges: derived.edges.length },
+          })
+        }
       }
     }
     // Baseline for the next "changed since entering" check: the state as it is shown now.
     if (next === 'zuverlaessigkeitsdiagramm') enteredRbd.current = nextProject.diagrams.zuverlaessigkeitsdiagramm
     if (next === 'fehlerbaum') enteredFehlerbaum.current = nextProject.diagrams.fehlerbaum
+    if (next === 'bdd') enteredBdd.current = nextProject.diagrams.bdd
     setSwitchMessage(null)
     appLogger.logAction(`tab-selected:${next}`)
     setActiveTab(next)
@@ -189,6 +181,7 @@ function App() {
         // Import changes nothing by itself (Konzept.md): the loaded diagram is the new baseline.
         enteredRbd.current = loaded.diagrams.zuverlaessigkeitsdiagramm
         enteredFehlerbaum.current = loaded.diagrams.fehlerbaum
+        enteredBdd.current = loaded.diagrams.bdd
         setSwitchMessage(null)
         setImportRevision((revision) => revision + 1)
       })
