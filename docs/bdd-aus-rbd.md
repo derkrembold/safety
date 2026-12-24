@@ -21,11 +21,10 @@ jetzt durchgehend: Der aktive Reiter ist die Quelle, die beiden anderen werden a
 - **Anordnung von oben nach unten:**
   - eine Zeile je Komponente in der Variablenreihenfolge;
   - die Terminale in der untersten Zeile, 0 links von 1;
-  - innerhalb einer Zeile in der Reihenfolge einer Tiefensuche vom ersten Knoten aus
-    (erst „funktioniert“), zentriert zur breitesten Zeile.
+  - innerhalb einer Zeile unter den Ausgängen, die zu einem Knoten führen, mit freien Wegen
+    (siehe zweiter Nachtrag).
 
-  Jede Verbindung führt dadurch nach unten. Danach werden die Wege freigeräumt, siehe
-  Nachtrag.
+  Jede Verbindung führt dadurch nach unten.
 - **Leeres Quelldiagramm:** ergibt ein leeres BDD.
 - **Kommentare** auf der BDD-Fläche bleiben erhalten.
 - **Herkunft:** `provenance.derivedFrom` nennt die Quelle.
@@ -84,7 +83,9 @@ Revert-Probe:
 
 530 Tests in 52 Dateien bestanden, Build und Oxlint ohne Fehler.
 
-## Nachtrag: Codex-Review PR #130
+## Nachtrag: Codex-Review PR #130, erste Runde (überholt)
+
+*Die hier beschriebene Suche ist durch den zweiten Nachtrag ersetzt.*
 
 **Befund:** Bei einer Serie A → B → C → D lief die Verbindung von A nach 1 durch den Kreis
 von B. Codex hat rund 6,5 px Überdeckung gemessen.
@@ -120,4 +121,44 @@ kein Knoten mit einem anderen überlappen.
   das BDD aus dem Fehlerbaum und das aus dem RBD, also 600 BDDs.
 
 Mit der vorigen Anordnung schlagen alle drei fehl. 532 Tests bestanden, Build und Oxlint
+ohne Fehler.
+
+## Nachtrag: Codex-Review PR #130, zweite Runde
+
+**Befund:** Die Suche mit festem Budget hat bei einer Serie aus zwölf Blöcken und bei zehn
+parallelen Blöcken zwischen S und E wieder Verbindungen durch fremde Knoten gelassen. Eine
+Suche mit Budget kann Schnittfreiheit grundsätzlich nicht zusichern.
+
+**Lösung: konstruktiv statt Suche.** Die Suche und ihr Budget sind entfernt.
+
+1. **Linienführung** (`bddEdgeCurve` in `src/core/bdd/editor.ts`, ersetzt `bddEdgePoints`).
+   Liegt das Ziel mehr als 56 px tiefer, läuft die Linie senkrecht unter dem Ausgang hinab
+   und biegt erst in einem 56 px hohen Bogen über dem Ziel ab. Dieser Bogen liegt in der
+   Lücke zwischen zwei Zeilen (Zeilenabstand 130 px, Knoten 64 px hoch), dort stehen keine
+   Knoten. Liegt das Ziel höher oder kaum tiefer, bleibt der bisherige symmetrische Bogen.
+2. **Anordnung** (`placeRows` in `src/sync/bddFunction.ts`), Zeile für Zeile von oben nach
+   unten. Jede Verbindung über mehr als eine Zeile reserviert ihre senkrechte Bahn in den
+   Zeilen dazwischen. Ein Knoten, der hineinragen würde, rückt rechts daneben, mit 8 px
+   Abstand. Sonst strebt jeder Knoten unter die Ausgänge, die zu ihm führen.
+
+Damit schneidet keine Verbindung einen fremden Knoten, für jede Größe und ohne Rechenbudget.
+Der Aufwand wächst mit Zeilen mal Verbindungen.
+
+**Wirkung im Editor:** Die neue Linienführung gilt auch für selbst gezeichnete BDDs. Lange
+Verbindungen laufen dort jetzt ebenfalls erst senkrecht und biegen dann ab. Kurze sehen aus
+wie bisher.
+
+| Serie A–F | Parallelschaltung P1–P4 zwischen S und E | Selbst gezeichnetes BDD (Editor) |
+|---|---|---|
+| ![Serie](bdd-abgeleitet-84-serie.png) | ![Parallel](bdd-abgeleitet-84-parallel.png) | ![Editor](bdd-editor-lange-linien-84.png) |
+
+**Neue Tests** (`src/sync/toBdd.test.ts`):
+
+- Serie aus zwölf Blöcken.
+- Zehn parallele Blöcke zwischen S und E, Kanten paarweise angelegt, wie im Review.
+- Serie aus 40 Blöcken und 60 zufällige tiefe Strukturen mit 12 Komponenten (BDDs mit über
+  30 Knoten). Freie Wege und keine Überlappung.
+
+Die 600 Zufalls-BDDs der ersten Runde laufen weiter. Gegen die Fassung der ersten Runde
+schlagen alle drei neuen Tests fehl. 535 Tests in 52 Dateien bestanden, Build und Oxlint
 ohne Fehler.

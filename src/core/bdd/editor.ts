@@ -34,10 +34,25 @@ export function bddOutput(branch: BddBranch, position: Point): Point {
   return { x: position.x + r + (branch === 'low' ? -offset : offset), y: position.y + r + offset }
 }
 
-/** Kurve von einem Ausgang nach unten zum Eingang des Nachfolgers. */
-export function bddEdgePoints(from: Point, to: Point): [Point, Point, Point, Point] {
-  const bend = Math.max(28, Math.abs(to.y - from.y) / 2)
-  return [from, { x: from.x, y: from.y + bend }, { x: to.x, y: to.y - bend }, to]
+/** Höhe des Bogens über dem Ziel; passt in die Lücke zwischen zwei Zeilen der Ableitung (#84). */
+export const BDD_SWEEP = 56
+
+/**
+ * Verbindung von einem Ausgang nach unten zum Eingang des Nachfolgers. Liegt das Ziel mehr als
+ * einen Bogen tiefer, läuft die Linie erst senkrecht unter dem Ausgang hinab (`lead`) und biegt
+ * erst knapp über dem Ziel ab. Dazwischen beansprucht sie also nur eine senkrechte Bahn, die
+ * die Anordnung der Ableitung freihalten kann (Codex-Review PR #130). Liegt das Ziel höher oder
+ * kaum tiefer, ein symmetrischer Bogen wie bisher.
+ */
+export function bddEdgeCurve(from: Point, to: Point): { readonly lead?: Point; readonly points: [Point, Point, Point, Point] } {
+  const dy = to.y - from.y
+  if (dy > BDD_SWEEP) {
+    const start = { x: from.x, y: to.y - BDD_SWEEP }
+    const bend = BDD_SWEEP / 2
+    return { lead: from, points: [start, { x: from.x, y: start.y + bend }, { x: to.x, y: to.y - bend }, to] }
+  }
+  const bend = Math.max(28, Math.abs(dy) / 2)
+  return { points: [from, { x: from.x, y: from.y + bend }, { x: to.x, y: to.y - bend }, to] }
 }
 
 /**

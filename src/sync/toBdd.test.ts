@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyProject, type ComponentDefinition, type Project } from '../core'
 import { bddFailureProbability, buildBddFromDiagram, buildBddFromRbdDiagram } from '../core/bdd'
-import { BDD_NODE, BDD_ONE, BDD_ZERO, bddEdgePoints, bddInput, bddMonotonicity, bddOutput, bddSizeOf, buildBddFromBddDiagram } from '../core/bdd/editor'
+import { BDD_NODE, BDD_ONE, BDD_ZERO, bddEdgeCurve, bddInput, bddMonotonicity, bddOutput, bddSizeOf, buildBddFromBddDiagram } from '../core/bdd/editor'
 import { sampleEdge } from '../shared/rbdGeometry'
 import { emptyDiagram, type DiagramDocument } from '../core/diagram'
 import { asComponentId, asEdgeId, asNodeId, type ComponentId } from '../core/ids'
@@ -56,7 +56,7 @@ function collisions(bdd: DiagramDocument): string[] {
   const found: string[] = []
   for (const edge of bdd.edges) {
     const from = bdd.layout[edge.from]!, to = bdd.layout[edge.to]!
-    const samples = sampleEdge({ points: bddEdgePoints(bddOutput(edge.fromPort as 'low' | 'high', from), bddInput(bdd.nodes[edge.to]!.kind, to)) }, 400)
+    const samples = sampleEdge(bddEdgeCurve(bddOutput(edge.fromPort as 'low' | 'high', from), bddInput(bdd.nodes[edge.to]!.kind, to)), 400)
     for (const node of Object.values(bdd.nodes)) {
       if (node.id === edge.from || node.id === edge.to) continue
       const box = bdd.layout[node.id]!, { w, h } = bddSizeOf(node.kind)
@@ -124,6 +124,22 @@ describe('BDD aus dem Zuverlässigkeitsdiagramm (#84)', () => {
 
   it('freie Wege: Parallelschaltung aus vier Blöcken (dual zur Serie)', () => {
     const bdd = derived(leaveRbd(rbd('S>A S>B S>C S>D A>E B>E C>E D>E'), undefined)).diagrams.bdd!
+    expect(collisions(bdd)).toEqual([])
+    expect(overlaps(bdd)).toBe(0)
+  })
+
+  it('freie Wege: Serie aus zwölf Blöcken (Codex-Review PR #130)', () => {
+    const names = Array.from({ length: 12 }, (_, i) => `B${i}`)
+    const bdd = derived(leaveRbd(rbd(names.slice(1).map((name, i) => `${names[i]}>${name}`).join(' ')), undefined)).diagrams.bdd!
+    expect(Object.keys(bdd.nodes)).toHaveLength(14)
+    expect(collisions(bdd)).toEqual([])
+    expect(overlaps(bdd)).toBe(0)
+  })
+
+  it('freie Wege: zehn parallele Blöcke zwischen S und E, Kanten paarweise angelegt (Codex-Review PR #130)', () => {
+    const pairs = Array.from({ length: 10 }, (_, i) => `S>B${i} B${i}>E`).join(' ')
+    const bdd = derived(leaveRbd(rbd(pairs), undefined)).diagrams.bdd!
+    expect(Object.keys(bdd.nodes)).toHaveLength(14)
     expect(collisions(bdd)).toEqual([])
     expect(overlaps(bdd)).toBe(0)
   })
@@ -257,3 +273,30 @@ describe('dieselbe Funktion für 300 zufällige Strukturen (#84)', () => {
     expect(bad).toEqual([])
   })
 })
+
+describe('freie Wege auch bei großen BDDs (Codex-Review PR #130)', () => {
+  it('Serie aus 40 Blöcken und 60 zufällige tiefe Strukturen mit 12 Komponenten', () => {
+    const names = Array.from({ length: 40 }, (_, i) => `B${i}`)
+    const series = derived(leaveRbd(rbd(names.slice(1).map((name, i) => `${names[i]}>${name}`).join(' ')), undefined)).diagrams.bdd!
+    expect(collisions(series)).toEqual([])
+    let state = 23
+    const random = (k: number) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 2147483648 * k) }
+    const ids = Array.from({ length: 12 }, (_, i) => `K${i}`) as ComponentId[]
+    const gate = (depth: number): GateTree => depth === 0 || random(4) === 0
+      ? { kind: 'event', component: ids[random(ids.length)]! }
+      : { kind: random(2) ? 'or' : 'and', children: Array.from({ length: 2 + random(2) }, () => gate(depth - 1)) }
+    let largest = 0
+    for (let round = 0; round < 60; round++) {
+      const project = { ...createEmptyProject('Groß'), components: Object.fromEntries(ids.map(id => [id, { id, name: id, failureRate: 1e-4 }])) }
+      project.diagrams.fehlerbaum = faultTreeFromGateTree(gate(5), project.components, { ...emptyDiagram(), provenance: { origin: 'authored', stale: false } })
+      const result = leaveFaultTree(project, undefined)
+      if (result.kind !== 'derive') throw new Error(result.kind)
+      const bdd = result.project.diagrams.bdd!
+      largest = Math.max(largest, Object.keys(bdd.nodes).length)
+      expect(collisions(bdd)).toEqual([])
+      expect(overlaps(bdd)).toBe(0)
+    }
+    expect(largest).toBeGreaterThan(30)
+  })
+})
+

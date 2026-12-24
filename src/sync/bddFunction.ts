@@ -1,6 +1,5 @@
 import { buildBdd, type Bdd } from '../core/bdd'
-import { BDD_NODE, BDD_NODE_SIZE, BDD_ONE, BDD_TERMINAL_SIZE, BDD_ZERO, bddEdgePoints, bddInput, bddOutput, buildBddFromBddDiagram } from '../core/bdd/editor'
-import { sampleEdge } from '../shared/rbdGeometry'
+import { BDD_NODE, BDD_NODE_SIZE, BDD_ONE, BDD_TERMINAL_SIZE, BDD_ZERO, buildBddFromBddDiagram } from '../core/bdd/editor'
 import { emptyDiagram, listNodes, type DiagramDocument, type DiagramNode, type Edge, type Point } from '../core/diagram'
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import { createExprBuilder } from '../core/logic/builder'
@@ -140,8 +139,8 @@ const BDD_MARGIN = 40
  * der Komponente als Verweis (keine Kopien), „funktioniert“ (`low`) und „ausgefallen“
  * (`high`) als Ausgänge. Automatisches Layout von oben nach unten: eine Zeile je Komponente in
  * der Variablenreihenfolge, die Terminale 0 (links) und 1 (rechts) in der untersten Zeile.
- * Innerhalb einer Zeile stehen die Knoten in der Reihenfolge, in der eine Tiefensuche vom
- * ersten Knoten aus (erst „funktioniert“) sie erreicht; das hält Kreuzungen gering.
+ * Innerhalb einer Zeile stehen die Knoten unter den Ausgängen, die zu ihnen führen, und neben
+ * den freigehaltenen Bahnen langer Verbindungen (`placeRows`).
  */
 export function deriveBddDiagram(bdd: Bdd, derivedFrom: DiagramTab, previous?: DiagramDocument): DiagramDocument {
   const base: DiagramDocument = {
@@ -168,23 +167,15 @@ export function deriveBddDiagram(bdd: Bdd, derivedFrom: DiagramTab, previous?: D
   for (const index of decisions) rows[rowOfLevel.get(rank.get((bdd.nodes[index] as { component: ComponentId }).component)!)!]!.push(index)
   const terminals = [0, 1].filter(index => seen.has(index))
   rows.push(terminals)
-  const widest = Math.max(...rows.map(items => items.length))
 
   const sizeOf = (index: number) => index > 1 ? BDD_NODE_SIZE : BDD_TERMINAL_SIZE
-  const kindOf = (index: number) => index > 1 ? BDD_NODE : index === 1 ? BDD_ONE : BDD_ZERO
-  // Je BDD-Knoten eine Zeile und eine Spalte in halben Spaltenbreiten; Nachbarn in einer Zeile
-  // liegen mindestens zwei halbe Spalten auseinander.
   const row = new Map<number, number>()
-  const slot = new Map<number, number>()
-  rows.forEach((items, r) => items.forEach((index, c) => {
-    row.set(index, r)
-    slot.set(index, widest - items.length + 2 * c)
-  }))
+  rows.forEach((items, r) => items.forEach(index => row.set(index, r)))
   const links = decisions.flatMap(index => {
     const node = bdd.nodes[index]!
     return node.kind === 'decision' ? (['low', 'high'] as const).map(branch => ({ branch, from: index, to: node[branch] })) : []
   })
-  const at = clearPaths(links, rows, row, slot, sizeOf, kindOf)
+  const at = placeRows(links, rows, row, sizeOf)
 
   const ids = new Map<number, NodeId>()
   const nodes: Record<string, DiagramNode> = Object.create(null)
@@ -205,129 +196,55 @@ export function deriveBddDiagram(bdd: Bdd, derivedFrom: DiagramTab, previous?: D
   return { ...base, nodes, edges, layout }
 }
 
-/** Abstand, den eine Verbindung zu fremden Knoten mindestens hält. */
+/** Abstand, den eine senkrechte Bahn zu fremden Knoten mindestens hält. */
 const BDD_CLEARANCE = 8
-/**
- * Rechenbudget für das Freiräumen, in geprüften Linienpunkten. Hält die Ableitung auch bei
- * großen BDDs unter etwa einer Drittelsekunde; ist es aufgebraucht, bleibt die bis dahin
- * beste Anordnung. Ein Zähler statt einer Uhr, damit das Ergebnis reproduzierbar bleibt.
- */
-const BDD_CLEAR_BUDGET = 4_000_000
-/** Zwei Knoten zugleich zu verschieben wird nur bei so wenigen beteiligten Knoten versucht. */
-const BDD_PAIR_LIMIT = 12
 
 type Link = { branch: 'low' | 'high'; from: number; to: number }
 type Size = { w: number; h: number }
 
 /**
- * Räumt die Wege der Verbindungen frei (Codex-Review PR #130) und liefert die linke obere Ecke
- * je Knoten. Läuft eine Verbindung durch einen fremden Knoten, wird ein beteiligter Knoten
- * (das Hindernis oder ein Ende der Verbindung) auf einen freien Platz seiner Zeile gesetzt,
- * und zwar auf den, der die Zahl der Überschneidungen am stärksten senkt. Es wird nur
- * verschoben, wenn die Zahl sinkt, deshalb endet die Suche immer. Bei einer Serie entsteht so
- * eine Treppe, bei der Parallelschaltung die gespiegelte.
+ * Anordnung mit freien Wegen (Codex-Review PR #130), Zeile für Zeile von oben nach unten.
+ * Eine Verbindung über mehr als eine Zeile läuft senkrecht unter ihrem Ausgang hinab und biegt
+ * erst in der Lücke über dem Ziel ab (`bddEdgeCurve`). Die Zeilen dazwischen halten diese
+ * senkrechte Bahn frei: Ein Knoten, der in sie hineinragen würde, rückt nach rechts daneben.
+ * Bögen über dem Ziel liegen in der Lücke zwischen zwei Zeilen, wo keine Knoten stehen.
+ * Damit schneidet keine Verbindung einen fremden Knoten, ohne Suche und für jede Größe.
+ *
+ * Jeder Knoten strebt unter die Ausgänge, die zu ihm führen; die Terminale stehen in der
+ * untersten Zeile, 0 links von 1. Liefert die linke obere Ecke je Knoten.
  */
-function clearPaths(
+function placeRows(
   links: readonly Link[],
   rows: readonly (readonly number[])[],
   row: ReadonlyMap<number, number>,
-  slot: Map<number, number>,
   sizeOf: (index: number) => Size,
-  kindOf: (index: number) => string,
 ): Map<number, Point> {
-  const half = BDD_COLUMN / 2
-  const position = (index: number): Point => ({
-    x: BDD_MARGIN + slot.get(index)! * half + (BDD_NODE_SIZE.w - sizeOf(index).w) / 2,
-    y: BDD_MARGIN + row.get(index)! * BDD_ROW,
+  const centre = new Map<number, number>()
+  const portX = (link: Link) => centre.get(link.from)! + (link.branch === 'low' ? -1 : 1) * BDD_NODE_SIZE.w / 2 * Math.SQRT1_2
+  const lanes: { x: number; from: number; to: number }[] = []
+  rows.forEach((items, r) => {
+    const blocked = lanes.filter(lane => lane.from < r && lane.to > r).map(lane => lane.x)
+    const wish = (index: number) => {
+      const incoming = links.filter(link => link.to === index).map(portX)
+      return incoming.length ? incoming.reduce((sum, x) => sum + x, 0) / incoming.length : 0
+    }
+    const order = r === rows.length - 1 ? [...items] : [...items].sort((a, b) => wish(a) - wish(b))
+    let cursor = -Infinity
+    for (const index of order) {
+      const half = sizeOf(index).w / 2
+      let x = Math.max(wish(index), cursor + BDD_COLUMN)
+      for (let moved = true; moved;) {
+        moved = false
+        for (const lane of blocked) {
+          if (Math.abs(lane - x) < half + BDD_CLEARANCE) { x = lane + half + BDD_CLEARANCE + 1; moved = true }
+        }
+      }
+      centre.set(index, x)
+      cursor = x
+    }
+    for (const link of links) {
+      if (row.get(link.from) === r && row.get(link.to)! > r + 1) lanes.push({ x: portX(link), from: r, to: row.get(link.to)! })
+    }
   })
-  const curve = (link: Link) => sampleEdge({ points: bddEdgePoints(bddOutput(link.branch, position(link.from)), bddInput(kindOf(link.to), position(link.to))) }, 96)
-  let work = 0
-  const hits = (link: Link, samples: readonly Point[], obstacle: number) => {
-    if (obstacle === link.from || obstacle === link.to) return false
-    work += samples.length
-    const box = position(obstacle), { w, h } = sizeOf(obstacle)
-    const left = box.x - BDD_CLEARANCE, right = box.x + w + BDD_CLEARANCE, top = box.y - BDD_CLEARANCE, bottom = box.y + h + BDD_CLEARANCE
-    return samples.some(point => point.x > left && point.x < right && point.y > top && point.y < bottom)
-  }
-  const all = [...row.keys()]
-  // Linienverläufe je Runde zwischengespeichert; neu berechnet werden nur die Verbindungen der
-  // gerade verschobenen Knoten.
-  let cached = new Map<Link, Point[]>()
-  const moved = new Set<number>()
-  const samplesOf = (link: Link) => moved.has(link.from) || moved.has(link.to) ? curve(link) : cached.get(link)!
-  /** Überschneidungen, an denen einer der verschobenen Knoten beteiligt ist (als Hindernis oder als Ende). */
-  const involving = () => {
-    let count = 0
-    for (const link of links) {
-      const samples = samplesOf(link)
-      if (moved.has(link.from) || moved.has(link.to)) {
-        for (const obstacle of all) if (hits(link, samples, obstacle)) count++
-      } else {
-        for (const index of moved) if (hits(link, samples, index)) count++
-      }
-    }
-    return count
-  }
-  const collided = () => {
-    const found = new Set<number>()
-    for (const link of links) {
-      const samples = cached.get(link)!
-      for (const obstacle of all) if (hits(link, samples, obstacle)) found.add(obstacle).add(link.from).add(link.to)
-    }
-    return found
-  }
-  const freeSlots = (index: number, low: number, high: number) => {
-    const taken = rows[row.get(index)!]!.filter(other => other !== index).map(other => slot.get(other)!)
-    const result: number[] = []
-    for (let to = low; to <= high; to++) if (to !== slot.get(index) && !taken.some(other => Math.abs(other - to) < 2)) result.push(to)
-    return result
-  }
-  {
-    for (let round = 0; round < 400 && work < BDD_CLEAR_BUDGET; round++) {
-      cached = new Map(links.map(link => [link, curve(link)]))
-      const candidates = [...collided()]
-      if (!candidates.length) break
-      const slots = [...slot.values()]
-      const low = Math.min(...slots) - 4, high = Math.max(...slots) + 4
-      let best: { moves: [number, number][]; gain: number; distance: number } | undefined
-      const consider = (moves: [number, number][], gain: number) => {
-        const distance = moves.reduce((sum, [, to]) => sum + Math.abs(to), 0)
-        if (gain > 0 && (!best || gain > best.gain || (gain === best.gain && distance < best.distance))) best = { moves, gain, distance }
-      }
-      // Ein Knoten auf einen anderen Platz seiner Zeile.
-      for (const index of candidates) {
-        if (work >= BDD_CLEAR_BUDGET) break
-        const original = slot.get(index)!
-        moved.clear(); moved.add(index)
-        const before = involving()
-        for (const to of freeSlots(index, low, high)) {
-          slot.set(index, to)
-          consider([[index, to - original]], before - involving())
-        }
-        slot.set(index, original)
-      }
-      // Reicht keiner allein, zwei zugleich.
-      if (!best && candidates.length <= BDD_PAIR_LIMIT) {
-        for (const a of candidates) for (const b of candidates) {
-          if (a >= b || work >= BDD_CLEAR_BUDGET) continue
-          const originalA = slot.get(a)!, originalB = slot.get(b)!
-          moved.clear(); moved.add(a).add(b)
-          const before = involving()
-          for (const toA of freeSlots(a, low, high)) {
-            slot.set(a, toA)
-            for (const toB of freeSlots(b, low, high)) {
-              slot.set(b, toB)
-              consider([[a, toA - originalA], [b, toB - originalB]], before - involving())
-            }
-            slot.set(b, originalB)
-          }
-          slot.set(a, originalA)
-        }
-      }
-      moved.clear()
-      if (!best) break
-      for (const [index, delta] of (best as { moves: [number, number][] }).moves) slot.set(index, slot.get(index)! + delta)
-    }
-  }
-  return new Map(all.map(index => [index, position(index)]))
+  return new Map([...centre].map(([index, x]) => [index, { x: x - sizeOf(index).w / 2, y: BDD_MARGIN + row.get(index)! * BDD_ROW }]))
 }
