@@ -22,6 +22,8 @@ afterEach(() => {
 
 const button = (name: string) => screen.getByRole('button', { name })
 const query = (name: string) => screen.queryByRole('button', { name })
+/** Meldung auf der Fläche (`.ft-notice`), nicht der Status des Ergebnisbereichs. */
+const notice = () => document.querySelector('.ft-notice') as HTMLElement
 const palette = () => within(screen.getByRole('complementary', { name: 'BDD-Palette' }))
 const paletteItem = (label: string) => palette().getByText(label).closest('.ft-sidebar-item') as HTMLElement
 
@@ -117,7 +119,7 @@ describe('BDD-Editor (#4)', () => {
     connect('Ereignis 1', 'funktioniert', '0')
     connect('Ereignis 1', 'funktioniert', '1')
     expect(query('Ereignis 1 funktioniert nach 1')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Der Ausgang „funktioniert“ ist schon verbunden.')
+    expect(notice()).toHaveTextContent('Der Ausgang „funktioniert“ ist schon verbunden.')
   })
 
   it('lehnt Kreise und Ausgang-zu-Ausgang ab', () => {
@@ -126,11 +128,11 @@ describe('BDD-Editor (#4)', () => {
     fireEvent.doubleClick(paletteItem('Knoten'))
     connect('Ereignis 1', 'ausgefallen', 'Ereignis 2')
     connect('Ereignis 2', 'funktioniert', 'Ereignis 1')
-    expect(screen.getByRole('status')).toHaveTextContent('Diese Verbindung würde einen Kreis erzeugen.')
+    expect(notice()).toHaveTextContent('Diese Verbindung würde einen Kreis erzeugen.')
     document.elementFromPoint = () => button('Ausgang funktioniert Ereignis 2')
     fireEvent.pointerDown(button('Ausgang funktioniert Ereignis 1'), { button: 0, clientX: 10, clientY: 10 })
     fireEvent.pointerUp(window, { clientX: 20, clientY: 20 })
-    expect(screen.getByRole('status')).toHaveTextContent('Ein Ausgang kann nur mit einem Eingang verbunden werden.')
+    expect(notice()).toHaveTextContent('Ein Ausgang kann nur mit einem Eingang verbunden werden.')
   })
 
   it('zeigt Komponente und Parameter; dieselbe Komponente kann an mehreren Knoten stehen', () => {
@@ -207,7 +209,7 @@ describe('Monotonie und Platzierung (Codex-Review PR #98)', () => {
     connect('Ereignis 1', 'funktioniert', '1')
     connect('Ereignis 1', 'ausgefallen', '0')
     expect(query('Ereignis 1 ausgefallen nach 0')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Das BDD wäre nicht monoton: Bei „Ereignis 1“')
+    expect(notice()).toHaveTextContent('Das BDD wäre nicht monoton: Bei „Ereignis 1“')
     connect('Ereignis 1', 'ausgefallen', '1')
     expect(button('Ereignis 1 ausgefallen nach 1')).toBeInTheDocument()
   })
@@ -225,7 +227,7 @@ describe('Monotonie und Platzierung (Codex-Review PR #98)', () => {
     connect('Ereignis 2', 'ausgefallen', '1')
     connect('Ereignis 1', 'ausgefallen', '0')
     expect(query('Ereignis 1 ausgefallen nach 0')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('nicht monoton')
+    expect(notice()).toHaveTextContent('nicht monoton')
   })
 
   it('setzt einen per Doppelklick eingefügten Knoten auf einen freien Platz', () => {

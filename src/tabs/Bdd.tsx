@@ -12,6 +12,8 @@ import { CANVAS_PADDING, canvasOrigin, canvasPoint, canvasSize, type CanvasItem 
 import { edgeBounds, edgePath } from '../shared/rbdGeometry'
 import { ComponentParameters, ProjectParameterPanel } from '../fehlerbaum/ParameterPanels'
 import '../fehlerbaum/FehlerbaumEditor.css'
+import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
+import '../fehlerbaum/ResultsPanel.css'
 import { track } from '../shared/pointerTracking'
 import type { ComponentDefinition } from '../core/component'
 import './Zuverlaessigkeitsdiagramm.css'
@@ -387,6 +389,8 @@ export function BddTab({ project, onChange, onParametersSave }: {
             {nodes.length === 0 && <p className="ft-empty">Knoten und Endknoten aus der Seitenleiste in dieses Feld ziehen.</p>}
             {message && <div className="ft-notice" role="status">{message}</div>}
           </div>
+          {/* #99: derselbe Ergebnisbereich wie in Fehlerbaum und Zuverlässigkeitsdiagramm. */}
+          <ResultsPanel project={project} tab={tab} />
         </div>
         <div className="ft-side-column">
           <aside className="ft-sidebar" aria-label="BDD-Palette">

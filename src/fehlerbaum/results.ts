@@ -1,27 +1,29 @@
 import type { ComponentDefinition, Project } from '../core'
-import { buildBddFromDiagram, buildBddFromDiagramAt, buildBddFromRbdDiagram, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability } from '../core/bdd'
+import { buildBddFromBddDiagram, buildBddFromDiagram, buildBddFromDiagramAt, buildBddFromRbdDiagram, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability } from '../core/bdd'
 import { minimalCutSets } from '../core/bdd/cutSets'
 import type { Bdd } from '../core/bdd'
 import type { ComponentId } from '../core'
 
 /**
- * The two tabs whose diagram drives this module's calculation (the BDD tab has no
- * diagram of its own to calculate from). Reused as-is for the Zuverlässigkeitsdiagramm
- * (#57): same math (`systemReliability`/`systemAvailability`/`systemPfdAvg`/
- * `minimalCutSets`), only the Bdd-construction step differs, via {@link diagramAdapter}.
+ * The tabs whose diagram drives this module's calculation. Reused as-is for the
+ * Zuverlässigkeitsdiagramm (#57) and the BDD (#99): same math (`systemReliability`/
+ * `systemAvailability`/`systemPfdAvg`/`minimalCutSets`), only the Bdd-construction step
+ * differs, via {@link diagramAdapter}.
  */
-export type ResultsTab = 'fehlerbaum' | 'zuverlaessigkeitsdiagramm'
+export type ResultsTab = 'fehlerbaum' | 'zuverlaessigkeitsdiagramm' | 'bdd'
 
 function diagramAdapter(tab: ResultsTab) {
-  return tab === 'fehlerbaum' ? buildBddFromDiagram : buildBddFromRbdDiagram
+  return tab === 'fehlerbaum' ? buildBddFromDiagram : tab === 'bdd' ? buildBddFromBddDiagram : buildBddFromRbdDiagram
 }
 function emptyDiagramMessage(tab: ResultsTab): string {
   return tab === 'fehlerbaum'
     ? 'Der Fehlerbaum ist leer. Bitte Eingangsereignisse und Gatter verbinden.'
-    : 'Das Zuverlässigkeitsdiagramm ist leer. Bitte Blöcke hinzufügen und verbinden.'
+    : tab === 'bdd'
+      ? 'Das BDD ist leer. Bitte Knoten und die Endknoten 0 und 1 hinzufügen und verbinden.'
+      : 'Das Zuverlässigkeitsdiagramm ist leer. Bitte Blöcke hinzufügen und verbinden.'
 }
-function diagramLabel(tab: ResultsTab): string {
-  return tab === 'fehlerbaum' ? 'Fehlerbaum' : 'Zuverlässigkeitsdiagramm'
+export function diagramLabel(tab: ResultsTab): string {
+  return tab === 'fehlerbaum' ? 'Fehlerbaum' : tab === 'bdd' ? 'BDD' : 'Zuverlässigkeitsdiagramm'
 }
 
 export type Value = { value: number; error?: never } | { error: string; value?: never }
@@ -47,7 +49,7 @@ export function resultsKey(project: Project, tab: ResultsTab = 'fehlerbaum'): st
   const nodes = Object.values(d?.nodes ?? {}).sort((a,b) => a.id.localeCompare(b.id))
   const ids = [...new Set(nodes.flatMap(n => n.componentRef ? [n.componentRef] : []))].sort()
   return JSON.stringify([project.createdAt, project.name, project.parameters, nodes,
-    d?.edges.map(e => [e.from,e.to]).sort(), ids.map(id => project.components[id])])
+    d?.edges.map(e => [e.from,e.to,e.fromPort ?? '']).sort(), ids.map(id => project.components[id])])
 }
 export interface ComponentResult {
   component: ComponentDefinition
