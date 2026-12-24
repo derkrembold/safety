@@ -1,13 +1,13 @@
-import { buildBdd, buildBddFromBddDiagram, BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage, rbdFailureExpression, type Bdd } from '../core/bdd'
+import { buildBddFromBddDiagram, BDD_TOO_LARGE_MESSAGE, bddMonotonicity, bddMonotonicityMessage, rbdFailureExpression, type Bdd } from '../core/bdd'
 import { emptyDiagram, type DiagramDocument } from '../core/diagram'
 import type { ComponentId } from '../core/ids'
-import { createExprBuilder } from '../core/logic/builder'
-import { childrenOf, type LogicExpr } from '../core/logic/expr'
+import type { LogicExpr } from '../core/logic/expr'
 import { factorExpression } from '../core/logic/factor'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
 import { deriveRbd, faultTreeBlockingMessage, faultTreeExpression } from './faultTreeToRbd'
-import { bddKey, faultTreeFromGateTree, isEmptyDiagram, rbdBlockingMessage, type LeaveTab } from './rbdToFaultTree'
+import { faultTreeFromGateTree, isEmptyDiagram, rbdBlockingMessage, type LeaveTab } from './rbdToFaultTree'
+import { bddExpression, sameFunction } from './bddFunction'
 
 /**
  * Fehlerbaum und Zuverlässigkeitsdiagramm aus dem BDD ableiten (#100), nach demselben
@@ -27,56 +27,6 @@ export function bddSignature(diagram: DiagramDocument | undefined): string {
   const edges = d.edges.map(edge => [edge.from, edge.fromPort ?? '', edge.to] as const)
     .sort((a, b) => a.join('\u0000').localeCompare(b.join('\u0000')))
   return JSON.stringify([nodes, edges])
-}
-
-/**
- * Monotoner Ausdruck einer monotonen Funktion: An jedem Knoten gilt low ≤ high, also
- * f = low ∨ (x ∧ high). Gemeinsame Teile bleiben über das Interning des Builders geteilt.
- */
-export function bddExpression(bdd: Bdd): LogicExpr {
-  const builder = createExprBuilder()
-  const done = new Map<number, LogicExpr>()
-  for (let index = 0; index < bdd.nodes.length; index++) {
-    const node = bdd.nodes[index]!
-    // Kinder stehen vor ihren Eltern, deshalb genügt ein Durchlauf.
-    done.set(index, node.kind === 'terminal'
-      ? builder.constant(node.value === 1)
-      : builder.or([done.get(node.low)!, builder.and([builder.var(node.component), done.get(node.high)!])]))
-  }
-  return done.get(bdd.root)!
-}
-
-function variablesOf(expression: LogicExpr): ComponentId[] {
-  const seen = new Set<LogicExpr>()
-  const found = new Set<ComponentId>()
-  const stack = [expression]
-  while (stack.length) {
-    const item = stack.pop()!
-    if (seen.has(item)) continue
-    seen.add(item)
-    if (item.kind === 'var') found.add(item.component)
-    stack.push(...childrenOf(item))
-  }
-  return [...found]
-}
-
-/**
- * Ob zwei Ausdrücke dieselbe Funktion beschreiben: gleiche Variablenreihenfolge, also gleiches
- * ROBDD. Zu groß zum Vergleichen gilt als verschieden; dann wird nachgefragt.
- */
-function sameFunction(a: LogicExpr, b: LogicExpr, preferred: readonly ComponentId[]): boolean {
-  const used = [...new Set([...variablesOf(a), ...variablesOf(b)])]
-  const order = [...preferred.filter(id => used.includes(id)), ...used.filter(id => !preferred.includes(id)).sort()]
-  const key = (expression: LogicExpr) => {
-    const own = new Set(variablesOf(expression))
-    try {
-      return bddKey(buildBdd(expression, { variableOrder: order.filter(id => own.has(id)) }))
-    } catch {
-      return undefined
-    }
-  }
-  const left = key(a)
-  return left !== undefined && left === key(b)
 }
 
 /** Ausdruck eines Fehlerbaums oder Zuverlässigkeitsdiagramms, oder `undefined`, wenn unvollständig. */

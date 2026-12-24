@@ -1,4 +1,4 @@
-import { RBD_END, RBD_START } from '../core/bdd'
+import { buildBdd, RBD_END, RBD_START } from '../core/bdd'
 import { emptyDiagram, listNodes, type DiagramDocument, type DiagramNode, type Edge, type Point } from '../core/diagram'
 import { newEdgeId, newNodeId, type ComponentId, type NodeId } from '../core/ids'
 import type { LogicExpr } from '../core/logic/expr'
@@ -7,6 +7,7 @@ import { RBD_BLOCK_WIDTH, RBD_TURN } from '../shared/rbdGeometry'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
 import { findCycle } from '../core/validation'
+import { bddTargetMatches, deriveBddDiagram, overwriteConfirm, type DiagramTab } from './bddFunction'
 import { contentSignature, faultTreeMatches, isEmptyDiagram, quotedList, type LeaveTab } from './rbdToFaultTree'
 
 type Role = 'event' | 'or' | 'and' | 'probe'
@@ -247,7 +248,7 @@ function faultTreeSignature(diagram: DiagramDocument | undefined): string {
 export function leaveFaultTree(
   project: Project,
   entered: DiagramDocument | undefined,
-  options: { maxElements?: number; maxEdges?: number } = {},
+  options: { maxElements?: number; maxEdges?: number; maxBddNodes?: number } = {},
 ): LeaveTab {
   const fehlerbaum = project.diagrams.fehlerbaum ?? emptyDiagram()
   if (faultTreeSignature(fehlerbaum) === faultTreeSignature(entered)) return { kind: 'unchanged' }
@@ -265,14 +266,43 @@ export function leaveFaultTree(
       message: `Das Zuverlässigkeitsdiagramm konnte nicht abgeleitet werden (${reason}). Fehlerbaum und bisheriges Zuverlässigkeitsdiagramm bleiben unverändert.`,
     }
   }
+  // #84: auch das BDD, in der Reihenfolge, in der die Komponenten im Fehlerbaum vorkommen.
+  let bdd: DiagramDocument
+  try {
+    if (isEmptyDiagram(fehlerbaum)) {
+      bdd = deriveBddDiagram({ root: 0, nodes: [], variableOrder: [] }, 'fehlerbaum', project.diagrams.bdd)
+    } else {
+      const { expression, order } = faultTreeExpression(fehlerbaum)
+      bdd = deriveBddDiagram(buildBdd(expression, { variableOrder: order, maxNodes: options.maxBddNodes }), 'fehlerbaum', project.diagrams.bdd)
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return {
+      kind: 'failed',
+      error,
+      message: `Das BDD konnte nicht abgeleitet werden (${reason}). Fehlerbaum, Zuverlässigkeitsdiagramm und BDD bleiben unverändert.`,
+    }
+  }
   const next: Project = {
     ...project,
     modifiedAt: new Date().toISOString(),
-    diagrams: { ...project.diagrams, zuverlaessigkeitsdiagramm: rbd },
+    diagrams: { ...project.diagrams, zuverlaessigkeitsdiagramm: rbd, bdd },
   }
-  const overwrites = previous !== undefined && !isEmptyDiagram(previous) &&
-    !faultTreeMatches(entered ?? emptyDiagram(), previous, project.components)
-  return overwrites
-    ? { kind: 'derive', project: next, confirm: 'Das Zuverlässigkeitsdiagramm passt nicht zum Fehlerbaum, es wurde unabhängig erstellt oder geändert. Es wird jetzt überschrieben. Fortfahren?' }
-    : { kind: 'derive', project: next }
+  const before = entered ?? emptyDiagram()
+  const source = faultTreeSourceExpression(before, project.components)
+  const overwritten: DiagramTab[] = []
+  if (previous !== undefined && !isEmptyDiagram(previous) && !faultTreeMatches(before, previous, project.components)) overwritten.push('zuverlaessigkeitsdiagramm')
+  if (!bddTargetMatches(project.diagrams.bdd, source?.expression, source?.order ?? [], project.components)) overwritten.push('bdd')
+  const confirm = overwriteConfirm(overwritten, 'fehlerbaum')
+  return confirm ? { kind: 'derive', project: next, confirm } : { kind: 'derive', project: next }
+}
+
+/** Ausfallausdruck und Komponentenreihenfolge eines vollständigen Fehlerbaums, sonst `undefined`. */
+function faultTreeSourceExpression(diagram: DiagramDocument, registry: ComponentRegistry) {
+  if (isEmptyDiagram(diagram) || faultTreeBlockingMessage(diagram, registry)) return undefined
+  try {
+    return faultTreeExpression(diagram)
+  } catch {
+    return undefined
+  }
 }

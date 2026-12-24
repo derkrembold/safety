@@ -34,10 +34,25 @@ export function bddOutput(branch: BddBranch, position: Point): Point {
   return { x: position.x + r + (branch === 'low' ? -offset : offset), y: position.y + r + offset }
 }
 
-/** Kurve von einem Ausgang nach unten zum Eingang des Nachfolgers. */
-export function bddEdgePoints(from: Point, to: Point): [Point, Point, Point, Point] {
-  const bend = Math.max(28, Math.abs(to.y - from.y) / 2)
-  return [from, { x: from.x, y: from.y + bend }, { x: to.x, y: to.y - bend }, to]
+/** Höhe des Bogens über dem Ziel; passt in die Lücke zwischen zwei Zeilen der Ableitung (#84). */
+export const BDD_SWEEP = 56
+
+/**
+ * Verbindung von einem Ausgang nach unten zum Eingang des Nachfolgers: ein symmetrischer
+ * Bogen. Mit `lanes` (abgeleitete BDDs, `DiagramDocument.routing`) läuft eine Verbindung,
+ * deren Ziel mehr als einen Bogen tiefer liegt, erst senkrecht unter dem Ausgang hinab (`lead`)
+ * und biegt erst knapp über dem Ziel ab. Dazwischen beansprucht sie also nur eine senkrechte
+ * Bahn, die die Anordnung der Ableitung freihält (Codex-Review PR #130).
+ */
+export function bddEdgeCurve(from: Point, to: Point, lanes = false): { readonly lead?: Point; readonly points: [Point, Point, Point, Point] } {
+  const dy = to.y - from.y
+  if (lanes && dy > BDD_SWEEP) {
+    const start = { x: from.x, y: to.y - BDD_SWEEP }
+    const bend = BDD_SWEEP / 2
+    return { lead: from, points: [start, { x: from.x, y: start.y + bend }, { x: to.x, y: to.y - bend }, to] }
+  }
+  const bend = Math.max(28, Math.abs(dy) / 2)
+  return { points: [from, { x: from.x, y: from.y + bend }, { x: to.x, y: to.y - bend }, to] }
 }
 
 /**

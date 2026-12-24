@@ -111,6 +111,7 @@ function serializeDiagram(diagram: DiagramDocument): DiagramDocument {
     })),
     layout,
     ...(Object.keys(annotations).length === 0 ? {} : { annotations }),
+    ...(diagram.routing === 'lanes' ? { routing: 'lanes' as const } : {}),
     provenance: {
       origin: diagram.provenance.origin,
       ...(diagram.provenance.derivedFrom === undefined
@@ -326,9 +327,14 @@ function parseDiagram(raw: Record<string, unknown>, tab: TabId): DiagramDocument
     stale: rawProvenance.stale === true,
   }
 
+  if (raw.routing !== undefined && raw.routing !== 'lanes') {
+    throw new ProjectFormatError(`${path}.routing must be "lanes" if present.`)
+  }
+
   return {
     nodes, edges, layout,
     ...(Object.keys(annotations).length === 0 ? {} : { annotations }),
+    ...(raw.routing === 'lanes' ? { routing: 'lanes' as const } : {}),
     provenance,
   }
 }
