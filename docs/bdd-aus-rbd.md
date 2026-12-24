@@ -178,3 +178,22 @@ abgeleitet und erhält wieder freie Wege.
 Die 600 Zufalls-BDDs der ersten Runde laufen weiter. Gegen die Fassung der ersten Runde
 schlagen die drei neuen Ableitungstests fehl. 539 Tests in 52 Dateien bestanden, Build und Oxlint
 ohne Fehler.
+
+## Nachtrag: Codex-Review PR #130, dritte Runde
+
+**Befund (Testgüte):** `sampleEdge` (`src/shared/rbdGeometry.ts`) hat das gerade Vorstück
+(`lead`) nur waagerecht abgetastet, wie es im RBD vorkommt: y blieb konstant. Senkrechte
+Vorstücke im BDD wurden dadurch nicht geprüft. Die gezeichnete Linie war richtig, nur die
+Kollisionsprüfung der Tests war auf diesem Abschnitt blind.
+
+**Fix:** Beim Vorstück werden jetzt x und y interpoliert. Für das RBD ändert sich nichts,
+dort ist y am Anfang und Ende des Vorstücks gleich.
+
+**Regressionstests** (`src/sync/toBdd.test.ts`):
+
+- `sampleEdge` trifft für `bddEdgeCurve((55, 55), (432, 455), lanes)` den Kreis mit Radius 32
+  um (55, 255) auf dem senkrechten Abschnitt. Das ist Codex' Beispiel.
+- Die Kollisionsprüfung erkennt einen absichtlich auf die senkrechte Bahn gesetzten Knoten.
+
+Gegen das alte `sampleEdge` schlagen beide fehl. Alle Tests auf freie Wege bestehen auch mit
+der korrigierten Abtastung. 541 Tests bestanden, Build und Oxlint ohne Fehler.

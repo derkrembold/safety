@@ -116,7 +116,8 @@ export function edgeBounds({ lead, points }: EdgeCurve): { box: { w: number; h: 
 export function sampleEdge({ lead, points: [p0, p1, p2, p3] }: EdgeCurve, steps = 64): Point[] {
   const result: Point[] = []
   if (lead) {
-    for (let i = 0; i < steps; i++) result.push({ x: lead.x + (p0.x - lead.x) * i / steps, y: lead.y })
+    // Das gerade Vorstück ist im RBD waagerecht, im BDD senkrecht: beide Koordinaten interpolieren (Codex-Review PR #130).
+    for (let i = 0; i < steps; i++) result.push({ x: lead.x + (p0.x - lead.x) * i / steps, y: lead.y + (p0.y - lead.y) * i / steps })
   }
   for (let i = 0; i <= steps; i++) {
     const t = i / steps, u = 1 - t

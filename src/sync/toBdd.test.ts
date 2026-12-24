@@ -300,3 +300,24 @@ describe('freie Wege auch bei großen BDDs (Codex-Review PR #130)', () => {
   })
 })
 
+describe('Abtastung senkrechter Vorstücke (Codex-Review PR #130)', () => {
+  it('sampleEdge trifft einen Kreis auf dem senkrechten Abschnitt', () => {
+    const samples = sampleEdge(bddEdgeCurve({ x: 55, y: 55 }, { x: 432, y: 455 }, true), 400)
+    expect(samples.some(p => Math.hypot(p.x - 55, p.y - 255) < 32)).toBe(true)
+  })
+
+  it('die Kollisionsprüfung erkennt einen Knoten auf der senkrechten Bahn', () => {
+    const bdd = derived(leaveRbd(rbd('A>B'), undefined)).diagrams.bdd!
+    const one = Object.keys(bdd.nodes).find(id => bdd.nodes[id]!.kind === BDD_ONE)!
+    const a = Object.keys(bdd.nodes).find(id => bdd.nodes[id]!.componentRef === 'A')!
+    const lane = bddOutput('high', bdd.layout[a]!).x
+    // Fremder Knoten mitten auf die Bahn von A nach 1, in der Zeile zwischen beiden.
+    const blocker: DiagramDocument = {
+      ...bdd,
+      nodes: { ...bdd.nodes, x: { id: asNodeId('x'), kind: BDD_NODE, componentRef: asComponentId('B') } },
+      layout: { ...bdd.layout, x: { x: lane - 32, y: (bdd.layout[a]!.y + bdd.layout[one]!.y) / 2 - 32 } },
+    }
+    expect(collisions(blocker).some(text => text.endsWith('durch x'))).toBe(true)
+  })
+})
+
