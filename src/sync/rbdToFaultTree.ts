@@ -5,6 +5,7 @@ import { factorExpression, type GateTree } from '../core/logic/factor'
 import type { Project } from '../core/project'
 import type { ComponentRegistry } from '../core/registry'
 import { findCycle } from '../core/validation'
+import { bddKey, bddTargetMatches, deriveBddDiagram, overwriteConfirm, type DiagramTab } from './bddFunction'
 import { EVENT_SIZE, GATE_SIZE } from '../fehlerbaum/geometry'
 
 const RBD = 'zuverlaessigkeitsdiagramm'
@@ -196,30 +197,6 @@ export function faultTreeFromGateTree(tree: GateTree, registry: ComponentRegistr
   return { ...base, nodes, edges, layout }
 }
 
-/**
- * Canonical form of a BDD: for a fixed variable order a reduced ordered BDD is unique per
- * function, so equal keys mean equal functions. Numbered in a fixed DFS
- * order instead of nested strings, which would grow exponentially on shared nodes.
- */
-export function bddKey(bdd: Bdd): string {
-  const number = new Map<number, number>([[0, 0], [1, 1]])
-  const rows: string[] = []
-  const stack = [{ index: bdd.root, expanded: false }]
-  while (stack.length) {
-    const { index, expanded } = stack.pop()!
-    if (number.has(index)) continue
-    const node = bdd.nodes[index]!
-    if (node.kind !== 'decision') continue
-    if (expanded) {
-      number.set(index, number.size)
-      rows.push(`${node.component}:${number.get(node.low)}:${number.get(node.high)}`)
-    } else {
-      stack.push({ index, expanded: true }, { index: node.high, expanded: false }, { index: node.low, expanded: false })
-    }
-  }
-  return `${number.get(bdd.root)}|${rows.join(';')}`
-}
-
 export function functionKey(build: () => Bdd): string | undefined {
   try {
     return bddKey(build())
@@ -257,16 +234,16 @@ export type LeaveTab =
   | { readonly kind: 'failed'; readonly message: string; readonly error: unknown }
 
 /**
- * What leaving the block-diagram tab has to do (Konzept.md, issue #58):
+ * What leaving the block-diagram tab has to do (Konzept.md, issues #58, #84):
  * nothing if its content is unchanged since `entered`, block with a concrete message if
- * it is incomplete, otherwise derive the fault tree. Overwriting a non-empty fault tree
+ * it is incomplete, otherwise derive the fault tree and the BDD. Overwriting a non-empty fault tree
  * that does not describe the system as it was on entering needs confirmation, e.g. an
  * independently built one from an older project file.
  */
 export function leaveRbd(
   project: Project,
   entered: DiagramDocument | undefined,
-  options: { maxElements?: number } = {},
+  options: { maxElements?: number; maxBddNodes?: number } = {},
 ): LeaveTab {
   const rbd = project.diagrams[RBD] ?? emptyDiagram()
   if (contentSignature(rbd) === contentSignature(entered)) return { kind: 'unchanged' }
@@ -286,14 +263,39 @@ export function leaveRbd(
       message: `Der Fehlerbaum konnte nicht abgeleitet werden (${reason}). Zuverlässigkeitsdiagramm und bisheriger Fehlerbaum bleiben unverändert.`,
     }
   }
+  // #84: auch das BDD, in Flussreihenfolge (parallele Blöcke stehen nebeneinander).
+  let bdd: DiagramDocument
+  try {
+    bdd = isEmptyDiagram(rbd)
+      ? deriveBddDiagram({ root: 0, nodes: [], variableOrder: [] }, RBD, project.diagrams.bdd)
+      : deriveBddDiagram(buildBdd(rbdFailureExpression(rbd, project.components), { variableOrder: flowOrder(rbd), maxNodes: options.maxBddNodes }), RBD, project.diagrams.bdd)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return {
+      kind: 'failed',
+      error,
+      message: `Das BDD konnte nicht abgeleitet werden (${reason}). Zuverlässigkeitsdiagramm, Fehlerbaum und BDD bleiben unverändert.`,
+    }
+  }
   const next: Project = {
     ...project,
     modifiedAt: new Date().toISOString(),
-    diagrams: { ...project.diagrams, fehlerbaum },
+    diagrams: { ...project.diagrams, fehlerbaum, bdd },
   }
-  const overwrites = previous !== undefined && !isEmptyDiagram(previous) &&
-    !faultTreeMatches(previous, entered ?? emptyDiagram(), project.components)
-  return overwrites
-    ? { kind: 'derive', project: next, confirm: 'Der Fehlerbaum passt nicht zum Zuverlässigkeitsdiagramm, er wurde unabhängig erstellt oder geändert. Er wird jetzt überschrieben. Fortfahren?' }
-    : { kind: 'derive', project: next }
+  const before = entered ?? emptyDiagram()
+  const overwritten: DiagramTab[] = []
+  if (previous !== undefined && !isEmptyDiagram(previous) && !faultTreeMatches(previous, before, project.components)) overwritten.push('fehlerbaum')
+  if (!bddTargetMatches(project.diagrams.bdd, rbdSourceExpression(before, project.components), flowOrder(before), project.components)) overwritten.push('bdd')
+  const confirm = overwriteConfirm(overwritten, RBD)
+  return confirm ? { kind: 'derive', project: next, confirm } : { kind: 'derive', project: next }
+}
+
+/** Ausfallausdruck eines vollständigen Zuverlässigkeitsdiagramms, sonst `undefined`. */
+function rbdSourceExpression(diagram: DiagramDocument, registry: ComponentRegistry) {
+  if (isEmptyDiagram(diagram) || rbdBlockingMessage(diagram, registry)) return undefined
+  try {
+    return rbdFailureExpression(diagram, registry)
+  } catch {
+    return undefined
+  }
 }

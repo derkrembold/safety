@@ -164,10 +164,10 @@ describe('Zuverlässigkeitsdiagramm-Editor: fachliche Protokollierung (#54)', ()
     fireEvent.pointerMove(window, { clientX: 40, clientY: 10 }) // (222,32) -> (252,32).
     fireEvent.click(screen.getByRole('button', { name: 'Fehlerbaumanalyse' })) // Unmountet den RBD-Reiter.
     expect(screen.queryByLabelText('Diagrammfläche')).not.toBeInTheDocument()
-    // +3: App.tsx protokolliert erst die Ableitung des Fehlerbaums (#58) und den
+    // +4: App.tsx protokolliert erst die Ableitungen von Fehlerbaum (#58) und BDD (#84) und den
     // Reiterwechsel ("tab-selected:..."), danach die beim Unmount nachgezogene Bewegung.
     expect(entries().map((entry) => entry.action).slice(beforeSwitch))
-      .toEqual(['diagram-derived', 'tab-selected:fehlerbaum', 'rbd-block-moved'])
+      .toEqual(['diagram-derived', 'diagram-derived', 'tab-selected:fehlerbaum', 'rbd-block-moved'])
     expect(entries().at(-1)).toMatchObject({ action: 'rbd-block-moved', details: { position: { x: 252, y: 32 } } })
   })
 

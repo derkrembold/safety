@@ -61,16 +61,16 @@ function App() {
   }
   /**
    * Konzept.md (#58, #85, #100): the active tab is the source. Leaving the block diagram or
-   * the fault tree after a content change derives the other one, leaving the BDD derives both; an incomplete diagram cannot
+   * the fault tree after a content change derives the other one and the BDD (#84), leaving the BDD derives both; an incomplete diagram cannot
    * be left, and overwriting a target that does not match needs confirmation.
    */
   function selectTab(next: TabId) {
     if (next === activeTab) return
     let nextProject = project
     const leaving = activeTab === 'zuverlaessigkeitsdiagramm'
-      ? { result: leaveRbd(project, enteredRbd.current), targets: ['fehlerbaum'] as const }
+      ? { result: leaveRbd(project, enteredRbd.current), targets: ['fehlerbaum', 'bdd'] as const }
       : activeTab === 'fehlerbaum'
-        ? { result: leaveFaultTree(project, enteredFehlerbaum.current), targets: ['zuverlaessigkeitsdiagramm'] as const }
+        ? { result: leaveFaultTree(project, enteredFehlerbaum.current), targets: ['zuverlaessigkeitsdiagramm', 'bdd'] as const }
         // #100: das BDD leitet beide anderen Diagramme ab (und sperrt wie bisher bei Negation, #4).
         : { result: leaveBdd(project, enteredBdd.current), targets: ['fehlerbaum', 'zuverlaessigkeitsdiagramm'] as const }
     {
