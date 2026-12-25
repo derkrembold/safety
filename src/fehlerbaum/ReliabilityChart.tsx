@@ -69,7 +69,7 @@ export function ReliabilityChart({ points }: { points: CurvePoint[] }) {
         </g>)}
         {visibleTicks(axis.ticks.map((value, i) => {
           const last = i === axis.ticks.length - 1, t = last ? end : value / scale.factor
-          return { x: x(t), label: last ? hours(end) : formatTime(t, scale, decimalsFor(axis.step)), anchor: last ? 'end' : i === 0 ? 'start' : 'middle' }
+          return { x: x(t), label: last ? hours(end) : formatTime(t, scale, decimalsFor(axis.step)), anchor: (last ? 'end' : i === 0 ? 'start' : 'middle') as 'end' | 'start' | 'middle' }
         })).map(tick => <text key={tick.label} className="chart-tick time-tick" x={tick.x} y={PLOT.bottom + 16} textAnchor={tick.anchor}>{tick.label}</text>)}
         <text className="chart-tick" x={(PLOT.left + PLOT.right) / 2} y={HEIGHT - 2} textAnchor="middle">Zeit t</text>
         {SERIES.map(s => <path key={s.key} className={`chart-line ${s.className}`} d={path(s.key)} />)}
