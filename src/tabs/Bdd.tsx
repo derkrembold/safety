@@ -15,6 +15,7 @@ import '../fehlerbaum/FehlerbaumEditor.css'
 import { ResultsPanel } from '../fehlerbaum/ResultsPanel'
 import '../fehlerbaum/ResultsPanel.css'
 import { track } from '../shared/pointerTracking'
+import { reduceBddDiagram, reductionSummary } from '../sync/bddReduce'
 import type { ComponentDefinition } from '../core/component'
 import './Zuverlaessigkeitsdiagramm.css'
 import './Bdd.css'
@@ -23,8 +24,8 @@ import './Bdd.css'
  * BDD-Editor (#4): Knoten (Kreise, je eine Komponente) und die Endknoten 0 und 1 aus der
  * Palette ziehen und von oben nach unten verbinden. Aufbau, Palette, Verschieben, Verbinden,
  * Löschen und wachsende Fläche wie im Zuverlässigkeitsdiagramm (#56, #61, #68, #90); dessen
- * Kommentare erklären die einzelnen Entscheidungen. Berechnung, Ableitung und Reduktion
- * folgen in eigenen Issues.
+ * Kommentare erklären die einzelnen Entscheidungen. Berechnung (#99), Ableitung (#84, #100)
+ * und Reduktion zum ROBDD (#101) stehen in eigenen Modulen.
  */
 const tab = 'bdd'
 const nodeName = 'Ereignis'
@@ -60,6 +61,8 @@ export function BddTab({ project, onChange, onParametersSave }: {
   const [pending, setPending] = useState<PendingAt>()
   const [message, setMessage] = useState('')
   const [selection, select] = useState<string>()
+  /** Letzte Reduktion (#101): Rückgängig und Meldung, solange das BDD seitdem unverändert ist. */
+  const [reduction, setReduction] = useState<{ before: DiagramDocument; after: DiagramDocument; summary: string }>()
   const scrollRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const cancelTracking = useRef<(() => void) | null>(null)
@@ -111,6 +114,35 @@ export function BddTab({ project, onChange, onParametersSave }: {
       ...(details === undefined ? {} : { details }),
     })
   }
+  /** #101: das gezeichnete BDD zum ROBDD reduzieren und neu anordnen. */
+  function reduce() {
+    const result = reduceBddDiagram(diagram, project.components)
+    if (result.kind === 'error') {
+      setMessage(`Reduzieren nicht möglich: ${result.message}`)
+      return
+    }
+    if (result.kind === 'unchanged') {
+      setMessage('Das BDD ist bereits reduziert.')
+      return
+    }
+    const after: DiagramDocument = { ...result.diagram, provenance: { origin: 'authored', stale: false } }
+    const summary = reductionSummary(result, component => project.components[component]?.name ?? component)
+    onChange(setDiagram(project, tab, after))
+    setReduction({ before: diagram, after, summary })
+    select(undefined)
+    setMessage('')
+    appLogger.logAction('bdd-reduced', {
+      nodeIds: [], componentIds: [],
+      details: { merged: result.merged, removed: result.removed, before: result.before, after: result.after, reordered: result.reordered !== undefined },
+    })
+  }
+  function undoReduce() {
+    if (!reduction || project.diagrams[tab] !== reduction.after) return
+    onChange(setDiagram(project, tab, reduction.before))
+    setReduction(undefined)
+    appLogger.logAction('bdd-reduction-undone', { nodeIds: [], componentIds: [] })
+  }
+  const reductionShown = reduction !== undefined && project.diagrams[tab] === reduction.after
   function saveComponent(component: ComponentDefinition) {
     onChange(saveComponentAcrossTabs(project, component))
   }
@@ -402,6 +434,15 @@ export function BddTab({ project, onChange, onParametersSave }: {
               )
             })}
           </aside>
+          <section className="ft-parameters bdd-reduce" aria-label="Reduktion">
+            <h3>Reduktion</h3>
+            <p>Gleiche Teilbäume zusammenlegen und Knoten entfernen, deren beide Ausgänge zum selben Nachfolger führen (ROBDD).</p>
+            <button type="button" disabled={!nodes.some(node => node.kind === BDD_NODE)} onClick={reduce}>Reduzieren</button>
+            {reductionShown && <>
+              <p role="status">{reduction.summary}</p>
+              <button type="button" onClick={undoReduce}>Rückgängig</button>
+            </>}
+          </section>
           {selectedNode && selectedNode.kind === BDD_NODE && (
             <section className="ft-parameters" aria-label="Knoten">
               <h3>Knoten</h3>
