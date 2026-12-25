@@ -353,7 +353,7 @@ export function BddTab({ project, onChange, onParametersSave }: {
   const components = Object.values(project.components).sort((a, b) => a.name.localeCompare(b.name, 'de'))
   return (
     <section className="rbd bdd">
-      <h2>Binary Decision Diagram</h2>
+      <h2 className="visually-hidden">Binary Decision Diagram</h2>
       <div className="rbd-workspace">
         <div className="rbd-canvas-column">
           <div className="rbd-canvas-frame">

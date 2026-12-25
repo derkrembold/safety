@@ -419,7 +419,7 @@ export function ZuverlaessigkeitsdiagrammTab({ project, onChange, onParametersSa
   ]
   return (
     <section className="rbd">
-      <h2>Zuverlässigkeitsdiagramm</h2>
+      <h2 className="visually-hidden">Zuverlässigkeitsdiagramm</h2>
       <div className="rbd-workspace">
         <div className="rbd-canvas-column">
           <div className="rbd-canvas-frame">
