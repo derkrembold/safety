@@ -61,7 +61,7 @@ describe('reduceBddDiagram (#101)', () => {
     expect(result.reordered).toBeUndefined()
     expect(decisions(result.diagram)).toBe(3)
     expect(truthTable(result.diagram)).toEqual(truthTable(drawn))
-    expect(reductionSummary(result, id => id)).toBe('Reduziert: 2 Knoten zusammengelegt, 1 überflüssiger Knoten entfernt. Jetzt 3 statt 6 Knoten.')
+    expect(reductionSummary(result, id => id)).toBe('6 → 3 Knoten: 2 zusammengelegt, 1 entfernt.')
   })
 
   it('entfernt Knoten, deren beide Ausgänge zum selben Nachfolger führen', () => {
@@ -95,7 +95,7 @@ describe('reduceBddDiagram (#101)', () => {
     expect(result.reordered).toEqual(['A', 'B'])
     expect(result.after).toBe(2)
     expect(truthTable(result.diagram)).toEqual(truthTable(drawn))
-    expect(reductionSummary(result, id => id)).toBe('Reduziert. Jetzt 2 statt 5 Knoten. Die Komponenten stehen jetzt auf allen Pfaden in derselben Reihenfolge: A, B.')
+    expect(reductionSummary(result, id => id)).toBe('5 → 2 Knoten. Neu geordnet: A, B.')
   })
 
   it('meldet ein schon reduziertes BDD und lässt es unverändert', () => {

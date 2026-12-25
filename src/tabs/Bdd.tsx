@@ -434,26 +434,16 @@ export function BddTab({ project, onChange, onParametersSave }: {
               )
             })}
           </aside>
-          <section className="ft-parameters bdd-reduce" aria-label="Reduktion">
-            <h3>Reduktion</h3>
-            <p>Gleiche Teilbäume zusammenlegen und Knoten entfernen, deren beide Ausgänge zum selben Nachfolger führen (ROBDD).</p>
-            <button type="button" disabled={!nodes.some(node => node.kind === BDD_NODE)} onClick={reduce}>Reduzieren</button>
-            {reductionShown && <>
-              <p role="status">{reduction.summary}</p>
-              <button type="button" onClick={undoReduce}>Rückgängig</button>
-            </>}
-          </section>
           {selectedNode && selectedNode.kind === BDD_NODE && (
             <section className="ft-parameters" aria-label="Knoten">
               <h3>Knoten</h3>
               <label className="bdd-component-select">
                 <span>Komponente</span>
-                <select value={selectedNode.componentRef ?? ''}
+                <select value={selectedNode.componentRef ?? ''} title="Dieselbe Komponente kann an mehreren Knoten stehen."
                   onChange={event => assignComponent(selectedNode.id, event.target.value as ComponentId)}>
                   {components.map(component => <option key={component.id} value={component.id}>{component.name}</option>)}
                 </select>
               </label>
-              <p>Dieselbe Komponente kann an mehreren Knoten stehen.</p>
             </section>
           )}
           {selectedComponent && selectedNode && (
@@ -463,6 +453,17 @@ export function BddTab({ project, onChange, onParametersSave }: {
           {onParametersSave && (
             <ProjectParameterPanel parameters={project.parameters} onSave={onParametersSave} />
           )}
+          {/* #134: Reihenfolge wie RBD und Fehlerbaum, die BDD-eigene Reduktion zuletzt. */}
+          <section className="ft-parameters bdd-reduce" aria-label="Reduktion">
+            <h3>Reduktion</h3>
+            {/* #134: Erklärung als Tooltip statt Dauertext, wie #51. */}
+            <button type="button" disabled={!nodes.some(node => node.kind === BDD_NODE)} onClick={reduce}
+              title="Gleiche Teilbäume zusammenlegen und Knoten entfernen, deren beide Ausgänge zum selben Nachfolger führen (ROBDD).">Reduzieren</button>
+            {reductionShown && <>
+              <p role="status">{reduction.summary}</p>
+              <button type="button" onClick={undoReduce}>Rückgängig</button>
+            </>}
+          </section>
         </div>
       </div>
     </section>

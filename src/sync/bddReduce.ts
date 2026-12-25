@@ -108,17 +108,17 @@ export function reduceBddDiagram(diagram: DiagramDocument, registry: Readonly<Re
   }
 }
 
-/** Meldung nach dem Reduzieren, mit Komponentennamen. */
+/**
+ * Kurze Meldung nach dem Reduzieren (#134), z. B. „6 → 3 Knoten: 2 zusammengelegt, 1 entfernt.“
+ * Nur Teile, die vorkamen. Beim Umordnen erklären die beiden Regeln auf der Zeichnung die neue
+ * Größe nicht allein; dann folgt die neue Reihenfolge.
+ */
 export function reductionSummary(result: Extract<BddReduction, { kind: 'reduced' }>, name: (component: ComponentId) => string): string {
-  // Beim Umordnen erklären die beiden Regeln auf der Zeichnung allein nicht die neue Größe;
-  // dann nur die Teile nennen, die tatsächlich vorkamen.
   const parts = [
-    ...(result.merged || !result.reordered ? [`${result.merged} Knoten zusammengelegt`] : []),
-    ...(result.removed || !result.reordered ? [`${result.removed} ${result.removed === 1 ? 'überflüssiger Knoten' : 'überflüssige Knoten'} entfernt`] : []),
+    ...(result.merged ? [`${result.merged} zusammengelegt`] : []),
+    ...(result.removed ? [`${result.removed} entfernt`] : []),
   ]
-  let text = `Reduziert${parts.length ? ': ' + parts.join(', ') : ''}. Jetzt ${result.after} statt ${result.before} Knoten.`
-  if (result.reordered) {
-    text += ` Die Komponenten stehen jetzt auf allen Pfaden in derselben Reihenfolge: ${result.reordered.map(name).join(', ')}.`
-  }
+  let text = `${result.before} → ${result.after} Knoten${parts.length ? ': ' + parts.join(', ') : ''}.`
+  if (result.reordered) text += ` Neu geordnet: ${result.reordered.map(name).join(', ')}.`
   return text
 }
