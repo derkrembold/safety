@@ -17,3 +17,21 @@
 /* Geteilt mit dem Höhenregler des Elementfelds (#42), damit beide gleich aussehen/bedienen. */
 .ft-height-slider{display:flex;align-items:center;gap:8px;padding:4px 12px;font-size:12px}.ft-height-slider input{max-width:160px}
 .ft-editor.with-results{height:max(560px,calc(100vh - 170px));min-height:560px}
+/* #46: Verlauf R(t)/F(t). Linienfarben aus den Akzenten, eine Stufe dunkler, für die dunkle
+   Fläche geprüft (Helligkeitsband, Farbsehschwäche, Kontrast). Text bleibt in Textfarben. */
+.reliability-chart{--curve-r:#6b93ea;--curve-f:#dc8069;max-width:760px}
+.chart-legend{display:flex;flex-wrap:wrap;gap:16px;list-style:none;margin:4px 0 6px;padding:0;color:var(--text)}
+.chart-legend li{display:flex;align-items:center;gap:6px}
+.chart-frame{position:relative}
+.chart-frame>svg{display:block;width:100%;height:auto;overflow:visible}
+.chart-grid{stroke:var(--border);stroke-width:1}
+.chart-tick{fill:var(--text);font-size:11px}
+.chart-label{fill:var(--text-h);font-size:12px}
+.chart-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.curve-reliability{stroke:var(--curve-r)}.curve-failure{stroke:var(--curve-f)}
+.chart-dot{stroke:var(--bg-raised);stroke-width:2}.chart-dot.curve-reliability{fill:var(--curve-r)}.chart-dot.curve-failure{fill:var(--curve-f)}
+.chart-legend line,.chart-tooltip line{stroke-width:2;stroke-linecap:round}
+.chart-crosshair line{stroke:var(--text);stroke-width:1}
+.chart-hit{fill:transparent;cursor:crosshair}
+.chart-tooltip{position:absolute;top:8px;display:grid;gap:2px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text-h);pointer-events:none;white-space:nowrap;font-size:12px}
+.chart-tooltip span{display:flex;align-items:center;gap:6px}

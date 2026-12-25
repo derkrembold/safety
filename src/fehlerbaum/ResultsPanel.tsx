@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Project } from '../core'
 import { appLogger } from '../debug/appLogger'
 import { calculateResults, diagramLabel as diagramLabelOf, formatValue, resultsKey, silBand, type Results, type ResultsTab, type Value } from './results'
+import { ReliabilityChart } from './ReliabilityChart'
 import './ResultsPanel.css'
 
 function NumberValue({ result }: { result: Value }) {
@@ -66,6 +67,10 @@ export function ResultsPanel({ project, tab = 'fehlerbaum', onResults }: Results
           <section><h3>Stationäre Systemwerte</h3><dl><dt>Verfügbarkeit A</dt><dd><NumberValue result={data.availability} /></dd><dt>Nichtverfügbarkeit U = 1 − A</dt><dd><NumberValue result={data.unavailability} /></dd></dl></section>
           <section><h3>Rechnerische SIL-Einordnung</h3><dl><dt>System-PFDavg zum Prüfintervall τ</dt><dd><NumberValue result={data.pfd} /></dd><dt>Low-Demand-PFDavg-Band</dt><dd>{data.pfd.value !== undefined ? silBand(data.pfd.value) : 'Nicht berechenbar'}</dd></dl></section>
         </div>
+        <details className="result-curve" open>
+          <summary title="R(t): Wahrscheinlichkeit, dass das System von 0 bis t ohne einen einzigen Ausfall läuft. F(t) = 1 − R(t). Ohne Prüfung und Reparatur; je Komponente R = exp(−λ·t), das System über das BDD.">Verlauf R(t) und F(t) bis zur Missionsdauer</summary>
+          {data.curve.error !== undefined ? <p className="result-error">{data.curve.error}</p> : <ReliabilityChart points={data.curve.points} />}
+        </details>
         <p>Rechnerische Einordnung unter den Modellannahmen, kein vollständiger SIL-Nachweis. Unabhängige Komponenten, konstante Raten, λ_DU = λ sowie synchrone, perfekte Prüfungen; q(t) ≈ λ · t.</p>
         {data.warnings.map(w => <p className="result-error" key={w}>{w}</p>)}
         <section><h3>Minimal Cut Sets (MCS)</h3>{data.cutSetError ? <p role="alert">{data.cutSetError}</p> : <ul className="mcs-list" aria-label="Minimale Ausfallkombinationen">{data.cutSets.map((set,i) => <li key={i}>{set.map(id => { const c = data.components.find(row => row.component.id === id)!.component; return `${c.name} (${id})` }).join(' + ') || noFailureMessage}</li>)}</ul>}</section>
