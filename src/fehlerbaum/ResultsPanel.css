@@ -19,7 +19,7 @@
 .ft-editor.with-results{height:max(560px,calc(100vh - 170px));min-height:560px}
 /* #46: Verlauf R(t)/F(t). Linienfarben aus den Akzenten, eine Stufe dunkler, für die dunkle
    Fläche geprüft (Helligkeitsband, Farbsehschwäche, Kontrast). Text bleibt in Textfarben. */
-.reliability-chart{--curve-r:#6b93ea;--curve-f:#dc8069;max-width:760px}
+.time-chart{--curve-r:#6b93ea;--curve-f:#dc8069;max-width:760px}
 .chart-legend{display:flex;flex-wrap:wrap;gap:16px;list-style:none;margin:4px 0 6px;padding:0;color:var(--text)}
 .chart-legend li{display:flex;align-items:center;gap:6px}
 .chart-frame{position:relative}
@@ -35,3 +35,9 @@
 .chart-hit{fill:transparent;cursor:crosshair}
 .chart-tooltip{position:absolute;top:8px;display:grid;gap:2px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text-h);pointer-events:none;white-space:nowrap;font-size:12px}
 .chart-tooltip span{display:flex;align-items:center;gap:6px}
+.chart-dashed{stroke-dasharray:6 4}
+/* #140: Bezugslinien. PFDavg gestrichelt in Textfarbe, SIL-Grenzen als feine gepunktete Linien. */
+.chart-reference{stroke-width:1.5;fill:none}
+.reference-average{stroke:var(--text-h);stroke-dasharray:6 4}
+.reference-sil{stroke:var(--text);stroke-width:1;stroke-dasharray:2 3;opacity:.7}
+.curve-faded{opacity:.75}

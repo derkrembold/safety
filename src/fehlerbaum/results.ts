@@ -1,5 +1,5 @@
 import type { ComponentDefinition, Project } from '../core'
-import { buildBddFromBddDiagram, buildBddFromDiagram, buildBddFromDiagramAt, buildBddFromRbdDiagram, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability } from '../core/bdd'
+import { buildBddFromBddDiagram, buildBddFromDiagram, buildBddFromDiagramAt, buildBddFromRbdDiagram, systemReliability, systemAvailability, systemPfdAvg, bddFailureProbability, instantaneousSystemPfd } from '../core/bdd'
 import { minimalCutSets } from '../core/bdd/cutSets'
 import type { Bdd } from '../core/bdd'
 import type { ComponentId } from '../core'
@@ -66,10 +66,24 @@ export interface CurvePoint { t: number; reliability: number; failure: number }
 export type Curve = { points: CurvePoint[]; error?: never } | { error: string; points?: never }
 /** Anzahl der Abschnitte des Verlaufs; die Kurve hat CURVE_STEPS + 1 Punkte. */
 export const CURVE_STEPS = 120
+/**
+ * #140: Ein Punkt des PFD-Verlaufs. `restart` markiert den Neubeginn nach einer Prüfung zur
+ * selben Zeit (Sprung auf 0); der Punkt davor trägt den Wert unmittelbar vor der Prüfung.
+ */
+export interface PfdPoint { t: number; pfd: number; untested: number; restart?: boolean }
+export type PfdCurve = { points: PfdPoint[]; testInterval: number; average: number; error?: never } | { error: string; points?: never }
+/** Gezeigte Prüfintervalle und Stützstellen je Intervall. */
+export const PFD_INTERVALS = 3
+export const PFD_STEPS = 40
 export interface Results {
   reliability: Value; failure: Value; availability: Value; unavailability: Value; pfd: Value
   /** #46: R(t) und F(t) des Systems von 0 bis zur Missionsdauer, ohne Prüfung und Reparatur. */
   curve: Curve
+  /**
+   * #140: PFD(t) über PFD_INTERVALS Prüfintervalle mit perfekter Prüfung (Sägezahn), dazu der
+   * Vergleich ohne Prüfung und PFDavg.
+   */
+  pfdCurve: PfdCurve
   components: ComponentResult[]; cutSets: readonly (readonly ComponentId[])[]; cutSetError?: string
   /** Je Sonden-Knoten-ID (#45); leer, wenn der Baum keine Sonden enthält. */
   probes: Record<string, ProbeResult>
@@ -138,8 +152,31 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
     }
     curve = { points }
   } catch (e) { curve = { error: e instanceof Error ? e.message : String(e) } }
+  let pfdCurve: PfdCurve
+  try {
+    validRates(); positive(tau, 'Prüfintervall τ')
+    // Dieselben Annahmen wie PFDavg: q_i(u) = min(1, λ_i·u) seit der letzten Prüfung, perfekte
+    // Prüfung alle τ setzt u auf 0. Ohne Prüfung läuft u einfach weiter (u = t).
+    const pfdAt = (u: number) => instantaneousSystemPfd(bdd, project.components, u)
+    const shape: number[] = []
+    for (let i = 0; i <= PFD_STEPS; i++) shape.push(pfdAt(i === PFD_STEPS ? tau : tau * i / PFD_STEPS))
+    const points: PfdPoint[] = []
+    for (let k = 0; k < PFD_INTERVALS; k++) {
+      for (let i = 0; i <= PFD_STEPS; i++) {
+        if (k > 0 && i === 0) {
+          points.push({ t: k * tau, pfd: shape[0]!, untested: pfdAt(k * tau), restart: true })
+          continue
+        }
+        const at = k * tau + (i === PFD_STEPS ? tau : tau * i / PFD_STEPS)
+        points.push({ t: at, pfd: shape[i]!, untested: pfdAt(at) })
+      }
+    }
+    if (points.some(p => !Number.isFinite(p.pfd) || !Number.isFinite(p.untested))) throw new Error('Numerische Grenze erreicht.')
+    pfdCurve = { points, testInterval: tau, average: systemPfdAvg(bdd, project.components, tau) }
+  } catch (e) { pfdCurve = { error: e instanceof Error ? e.message : String(e) } }
   return {
     curve,
+    pfdCurve,
     reliability: attempt(() => { validRates(); positive(t,'Missionsdauer t'); return systemReliability(bdd,project.components,t) }),
     failure: attempt(() => { validRates(); positive(t,'Missionsdauer t'); return failure(bdd,components) }),
     availability: attempt(() => { validRates(); validRepair(); return systemAvailability(bdd,project.components) }),

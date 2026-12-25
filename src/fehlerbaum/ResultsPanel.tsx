@@ -3,6 +3,7 @@ import type { Project } from '../core'
 import { appLogger } from '../debug/appLogger'
 import { calculateResults, diagramLabel as diagramLabelOf, formatValue, resultsKey, silBand, type Results, type ResultsTab, type Value } from './results'
 import { ReliabilityChart } from './ReliabilityChart'
+import { PfdChart } from './PfdChart'
 import './ResultsPanel.css'
 
 function NumberValue({ result }: { result: Value }) {
@@ -70,6 +71,10 @@ export function ResultsPanel({ project, tab = 'fehlerbaum', onResults }: Results
         <details className="result-curve" open>
           <summary title="R(t): Wahrscheinlichkeit, dass das System von 0 bis t ohne einen einzigen Ausfall läuft. F(t) = 1 − R(t). Ohne Prüfung und Reparatur; je Komponente R = exp(−λ·t), das System über das BDD.">Verlauf R(t) und F(t) bis zur Missionsdauer</summary>
           {data.curve.error !== undefined ? <p className="result-error">{data.curve.error}</p> : <ReliabilityChart points={data.curve.points} />}
+        </details>
+        <details className="result-curve" open>
+          <summary title="PFD(t): Wahrscheinlichkeit, dass die Sicherheitsfunktion zum Zeitpunkt t ausgefallen ist, ohne dass es bemerkt wurde. Je Komponente q = λ·t seit der letzten Prüfung. Annahmen: Die Prüfung alle τ findet jeden Ausfall, die Reparatur erfolgt sofort, während der Prüfung tritt kein Bedarf ein, und die Prüfung verursacht keine Ausfälle. Danach beginnt PFD(t) wieder bei 0. PFDavg ist der Mittelwert über ein Intervall. Gestrichelt: dasselbe System ohne Prüfung.">Verlauf PFD(t) über drei Prüfintervalle</summary>
+          {data.pfdCurve.error !== undefined ? <p className="result-error">{data.pfdCurve.error}</p> : <PfdChart points={data.pfdCurve.points} testInterval={data.pfdCurve.testInterval} average={data.pfdCurve.average} />}
         </details>
         <p>Rechnerische Einordnung unter den Modellannahmen, kein vollständiger SIL-Nachweis. Unabhängige Komponenten, konstante Raten, λ_DU = λ sowie synchrone, perfekte Prüfungen; q(t) ≈ λ · t.</p>
         {data.warnings.map(w => <p className="result-error" key={w}>{w}</p>)}

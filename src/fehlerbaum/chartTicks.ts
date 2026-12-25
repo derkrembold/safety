@@ -51,3 +51,44 @@ export function visibleTicks<T extends { x: number; label: string }>(ticks: T[],
   const middle = ticks.slice(1, -1).filter(t => t.x + labelWidth(t.label) / 2 + gap <= endLeft)
   return [ticks[0]!, ...middle, end]
 }
+
+/** Kurzform kleiner Wahrscheinlichkeiten für Achse und Beschriftungen: drei gültige Stellen. */
+export function shortValue(value: number): string {
+  if (value === 0) return '0'
+  // Wie formatValue mit „e-“, aber ohne Nullen am Ende der Mantisse (8e-4 statt 8,00e-4).
+  if (Math.abs(value) < 1e-3) return value.toExponential(2).replace(/\.?0+e/, 'e').replace('.', ',')
+  return value.toLocaleString('de-DE', { maximumSignificantDigits: 3 })
+}
+
+/** y-Achse von 0 bis knapp über `top`, mit runden Teilstrichen (#140). */
+export function niceAxis(top: number): { max: number; ticks: number[] } {
+  if (!(top > 0)) return { max: 1, ticks: [0, 0.25, 0.5, 0.75, 1] }
+  const raw = top / 4
+  const magnitude = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map(f => f * magnitude).find(s => s >= raw * (1 - 1e-9))!
+  const count = Math.ceil(top / step - 1e-9)
+  const ticks = Array.from({ length: count + 1 }, (_, i) => Number((i * step).toPrecision(12)))
+  return { max: ticks[ticks.length - 1]!, ticks }
+}
+
+/** Grenzen der Low-Demand-SIL-Bänder (PFDavg), wie `silBand` in results.ts. */
+export const SIL_LIMITS = [
+  { value: 1e-1, label: 'Grenze SIL 1' },
+  { value: 1e-2, label: 'Grenze SIL 1/2' },
+  { value: 1e-3, label: 'Grenze SIL 2/3' },
+  { value: 1e-4, label: 'Grenze SIL 3/4' },
+  { value: 1e-5, label: 'Grenze SIL 4' },
+] as const
+
+/** Beschriftungen am rechten Rand mindestens `gap` auseinanderschieben, im Plot bleibend. */
+export function spreadLabels(ys: number[], gap: number, top: number, bottom: number): number[] {
+  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y)
+  const placed = order.map(o => o.y)
+  for (let k = 1; k < placed.length; k++) placed[k] = Math.max(placed[k]!, placed[k - 1]! + gap)
+  const overflow = placed.length ? placed[placed.length - 1]! - bottom : 0
+  if (overflow > 0) for (let k = 0; k < placed.length; k++) placed[k] = placed[k]! - overflow
+  for (let k = 0; k < placed.length; k++) placed[k] = Math.max(placed[k]!, top + k * gap)
+  const result: number[] = []
+  order.forEach((o, k) => { result[o.i] = placed[k]! })
+  return result
+}
