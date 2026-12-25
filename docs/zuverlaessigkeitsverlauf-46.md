@@ -65,3 +65,28 @@ statt der Kurve.
 - **Gesamt:** 571 Tests bestanden, Build und Oxlint ohne Befund.
 
 ![Verlauf im Fehlerbaum-Reiter](zuverlaessigkeitsverlauf-46-fehlerbaum.png)
+
+## Nachtrag: Codex-Review zu PR #141
+
+1. **[P2] Kurze Missionsdauern als „0 h“:** Bei 0,01 h waren alle Zeitmarken, das Fadenkreuz und die
+   Tabelle mit „0 h“ beschriftet.
+   - Unter 1 h zeigt die Achse jetzt Minuten, unter 1 min Sekunden. Gerechnet wird weiter in Stunden.
+   - Die Nachkommastellen richten sich nach dem Abstand der Kurvenpunkte bzw. der Teilstriche. So
+     werden verschiedene Zeitpunkte nie gleich beschriftet.
+   - Bei 0,01 h: Start „0 s“, erster Schritt „0,3 s“, Ende „36 s“.
+   - Code: `src/fehlerbaum/chartTicks.ts` (`timeScale`, `decimalsFor`, `formatTime`).
+2. **[P3] Überlappende Achsenbeschriftung bei 9000 h:** Die feste 90-Prozent-Grenze ließ „8.000 h“
+   neben „9.000 h“ stehen.
+   - `visibleTicks` lässt jetzt jede Zwischenmarke weg, deren halbe Beschriftungsbreite plus 8 px
+     Abstand die rechtsbündige Endmarke berühren würde.
+   - Die Breite wird für die Monospace-Schrift geschätzt (0,62 em je Zeichen). Im Chromium weicht
+     die Schätzung um höchstens 0,4 px von der echten Breite ab.
+   - Gemessen bei 8760, 9000, 9900, 1500, 100 000, 0,75 und 0,01 h: keine Überdeckung, kleinster
+     Abstand 9,9 px (9900 h).
+
+Tests in `src/fehlerbaum/reliabilityCurve.test.tsx`, jetzt 18:
+
+- Je Missionsdauer: keine Überdeckung und keine doppelten Beschriftungen.
+- Bei 9000 h entfällt „8.000 h“.
+- Bei 0,01 h sind Start, erster Schritt und Ende unterscheidbar.
+- Einheitenwechsel und Nachkommastellen.

@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { sharedSensorProject, SENSOR } from '../core/fixtures'
 import { CURVE_STEPS, calculateResults, formatValue } from './results'
 import { ResultsPanel } from './ResultsPanel'
-import { timeTicks } from './chartTicks'
+import { decimalsFor, formatTime, labelWidth, timeScale, timeTicks } from './chartTicks'
+import { ReliabilityChart } from './ReliabilityChart'
 
 /** #46: Verlauf R(t)/F(t) des Systems von 0 bis zur Missionsdauer. */
 
@@ -43,13 +44,11 @@ describe('Verlauf R(t)/F(t) in den Ergebnissen (#46)', () => {
   })
 
   it('wählt runde Teilstriche und setzt die Missionsdauer ans Ende', () => {
-    // 8000 läge zu nah an 8760 und würde dessen Beschriftung überdecken.
-    expect(timeTicks(8760)).toEqual([0, 2000, 4000, 6000, 8760])
-    expect(timeTicks(1000)).toEqual([0, 200, 400, 600, 800, 1000])
-    expect(timeTicks(100)).toEqual([0, 20, 40, 60, 80, 100])
+    expect(timeTicks(8760)).toEqual({ ticks: [0, 2000, 4000, 6000, 8000, 8760], step: 2000 })
+    expect(timeTicks(1000).ticks).toEqual([0, 200, 400, 600, 800, 1000])
+    expect(timeTicks(0.6)).toEqual({ ticks: [0, 0.2, 0.4, 0.6], step: 0.2 })
   })
 })
-
 describe('Diagramm im Ergebnisbereich (#46)', () => {
   it('zeigt die Kurve nach „Berechnen“, mit Erklärung als Tooltip und Werten am Kurvenende', async () => {
     render(<ResultsPanel project={sharedSensorProject()} />)
@@ -87,5 +86,63 @@ describe('Diagramm im Ergebnisbereich (#46)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Berechnen' }))
     expect(screen.queryByRole('img', { name: /Verlauf/ })).toBeNull()
     expect(screen.getByText('Verlauf R(t) und F(t) bis zur Missionsdauer').closest('details')!.textContent).toMatch(/Ausfallrate λ für Sensor/)
+  })
+})
+
+/** Codex zu PR #141: Achsenbeschriftungen dürfen sich nicht überdecken, kurze Dauern nicht „0 h“ zeigen. */
+describe('Zeitachse bei ungewöhnlichen Missionsdauern (#46)', () => {
+  function chartFor(missionTimeHours: number) {
+    const p = sharedSensorProject()
+    p.parameters = { ...p.parameters, missionTimeHours }
+    const view = render(<ReliabilityChart points={calculateResults(p).curve.points!} />)
+    const svg = view.container.querySelector('.chart-frame svg')!
+    const ticks = [...svg.querySelectorAll('text.time-tick')]
+    return { view, ticks: ticks.map(t => ({ label: t.textContent!, x: Number(t.getAttribute('x')), anchor: t.getAttribute('text-anchor') })) }
+  }
+  function overlaps(ticks: { label: string; x: number; anchor: string | null }[]) {
+    const box = (t: (typeof ticks)[number]) => {
+      const w = labelWidth(t.label)
+      return t.anchor === 'end' ? [t.x - w, t.x] : t.anchor === 'middle' ? [t.x - w / 2, t.x + w / 2] : [t.x, t.x + w]
+    }
+    return ticks.slice(1).filter((t, i) => box(ticks[i]!)[1]! > box(t)[0]!).map(t => t.label)
+  }
+
+  it.each([8760, 9000, 9900, 1000, 1500, 0.01, 0.75])('Missionsdauer %s h: Achsenbeschriftungen überlappen nicht', missionTimeHours => {
+    const { ticks, view } = chartFor(missionTimeHours)
+    expect(overlaps(ticks)).toEqual([])
+    expect(new Set(ticks.map(t => t.label)).size).toBe(ticks.length)
+    view.unmount()
+  })
+
+  it('9000 h: 8.000 h entfällt, weil es „9.000 h“ berühren würde', () => {
+    const { ticks } = chartFor(9000)
+    expect(ticks.map(t => t.label)).toEqual(['0 h', '2.000 h', '4.000 h', '6.000 h', '9.000 h'])
+  })
+
+  it('0,01 h (36 Sekunden): Anzeige in Sekunden, Start, erster Schritt und Ende unterscheidbar', () => {
+    const { ticks } = chartFor(0.01)
+    expect(ticks.at(-1)!.label).toBe('36 s')
+    expect(ticks[0]!.label).toBe('0 s')
+    const cursor = screen.getByRole('slider', { name: 'Zeitpunkt im Verlauf' })
+    fireEvent.keyDown(cursor, { key: 'Home' })
+    const start = cursor.getAttribute('aria-valuetext')
+    fireEvent.keyDown(cursor, { key: 'ArrowRight' })
+    const first = cursor.getAttribute('aria-valuetext')
+    fireEvent.keyDown(cursor, { key: 'End' })
+    const end = cursor.getAttribute('aria-valuetext')
+    expect(start).toMatch(/^t = 0 s:/)
+    expect(first).toMatch(/^t = 0,3 s:/)
+    expect(end).toMatch(/^t = 36 s:/)
+  })
+
+  it('wechselt die Einheit nach der Dauer und wählt genug Nachkommastellen', () => {
+    expect(timeScale(8760)).toEqual({ unit: 'h', factor: 1 })
+    expect(timeScale(0.5)).toEqual({ unit: 'min', factor: 60 })
+    expect(timeScale(0.01)).toEqual({ unit: 's', factor: 3600 })
+    expect(decimalsFor(73)).toBe(0)
+    expect(decimalsFor(0.3)).toBe(1)
+    expect(decimalsFor(0.1)).toBe(1)
+    expect(decimalsFor(0.02)).toBe(2)
+    expect(formatTime(0.01, timeScale(0.01), 1)).toBe('36 s')
   })
 })

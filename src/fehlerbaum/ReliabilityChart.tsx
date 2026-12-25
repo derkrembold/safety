@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
 import { formatValue, type CurvePoint } from './results'
-import { timeTicks } from './chartTicks'
+import { decimalsFor, formatTime, timeScale, timeTicks, visibleTicks } from './chartTicks'
 
 /**
  * #46: Verlauf von R(t) und F(t) des Systems von 0 bis zur Missionsdauer.
@@ -15,7 +15,6 @@ const SERIES = [
   { key: 'failure', label: 'F(t)', className: 'curve-failure' },
 ] as const
 
-const hours = (value: number) => `${value.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`
 
 /** Beschriftungen am Kurvenende mindestens `gap` Pixel auseinanderschieben, im Plot bleibend. */
 function spread(a: number, b: number, gap = 16): [number, number] {
@@ -28,6 +27,12 @@ export function ReliabilityChart({ points }: { points: CurvePoint[] }) {
   const [active, setActive] = useState<number>()
   const [tableOpen, setTableOpen] = useState(false)
   const end = points[points.length - 1]!.t
+  // Einheit und Genauigkeit nach dem Abstand der Kurvenpunkte, damit Fadenkreuz, Tabelle und
+  // Endwert verschiedene Zeitpunkte nie gleich beschriften (auch bei Missionsdauern unter 1 h).
+  const scale = timeScale(end)
+  const pointDecimals = decimalsFor((end * scale.factor) / (points.length - 1))
+  const hours = (t: number) => formatTime(t, scale, pointDecimals)
+  const axis = timeTicks(end * scale.factor)
   const x = (t: number) => PLOT.left + (t / end) * (PLOT.right - PLOT.left)
   const y = (value: number) => PLOT.bottom - value * (PLOT.bottom - PLOT.top)
   const path = (key: 'reliability' | 'failure') => points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(2)},${y(p[key]).toFixed(2)}`).join(' ')
@@ -62,7 +67,10 @@ export function ReliabilityChart({ points }: { points: CurvePoint[] }) {
           <line className="chart-grid" x1={PLOT.left} x2={PLOT.right} y1={y(v)} y2={y(v)} />
           <text className="chart-tick" x={PLOT.left - 6} y={y(v)} textAnchor="end" dominantBaseline="middle">{v.toLocaleString('de-DE')}</text>
         </g>)}
-        {timeTicks(end).map(t => <text key={t} className="chart-tick" x={x(t)} y={PLOT.bottom + 16} textAnchor={t === end ? 'end' : t === 0 ? 'start' : 'middle'}>{hours(t)}</text>)}
+        {visibleTicks(axis.ticks.map((value, i) => {
+          const last = i === axis.ticks.length - 1, t = last ? end : value / scale.factor
+          return { x: x(t), label: last ? hours(end) : formatTime(t, scale, decimalsFor(axis.step)), anchor: last ? 'end' : i === 0 ? 'start' : 'middle' }
+        })).map(tick => <text key={tick.label} className="chart-tick time-tick" x={tick.x} y={PLOT.bottom + 16} textAnchor={tick.anchor}>{tick.label}</text>)}
         <text className="chart-tick" x={(PLOT.left + PLOT.right) / 2} y={HEIGHT - 2} textAnchor="middle">Zeit t</text>
         {SERIES.map(s => <path key={s.key} className={`chart-line ${s.className}`} d={path(s.key)} />)}
         {SERIES.map(s => <circle key={s.key} className={`chart-dot ${s.className}`} cx={x(end)} cy={y(last[s.key])} r="4" />)}
