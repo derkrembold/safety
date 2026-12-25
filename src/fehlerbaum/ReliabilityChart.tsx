@@ -1,4 +1,4 @@
-import { CURVE_STEPS, formatValue, type CurvePoint } from './results'
+import { formatValue, type CurvePoint } from './results'
 import { TimeChart, type ChartSeries } from './TimeChart'
 import { formatTime, decimalsFor, timeScale } from './chartTicks'
 
@@ -17,5 +17,5 @@ export function ReliabilityChart({ points }: { points: CurvePoint[] }) {
     cursorLabel="Zeitpunkt im Verlauf R(t)/F(t)"
     points={points.map(p => ({ t: p.t, values: { reliability: p.reliability, failure: p.failure } }))}
     series={SERIES} yMax={1} yTicks={[0, 0.25, 0.5, 0.75, 1]} formatY={v => v.toLocaleString('de-DE')}
-    tableEvery={(points.length - 1) / 10 || CURVE_STEPS} tableCaption="Verlauf in Zehntelschritten der Missionsdauer" />
+    tableTimes={Array.from({ length: 11 }, (_, i) => end.t * i / 10)} tableCaption="Verlauf in Zehntelschritten der Missionsdauer" />
 }

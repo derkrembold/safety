@@ -92,3 +92,19 @@ export function spreadLabels(ys: number[], gap: number, top: number, bottom: num
   order.forEach((o, k) => { result[o.i] = placed[k]! })
   return result
 }
+
+/**
+ * Nachkommastellen für Zeitangaben: mindestens so viele, dass benachbarte Zeitpunkte verschieden
+ * beschriftet sind, und so viele, dass jeder Zeitpunkt auf 0,1 % des kleinsten Abstands genau ist.
+ */
+export function timeDecimals(values: number[]): number {
+  const sorted = [...new Set(values)].sort((a, b) => a - b)
+  let spacing = Infinity
+  for (let i = 1; i < sorted.length; i++) spacing = Math.min(spacing, sorted[i]! - sorted[i - 1]!)
+  if (!Number.isFinite(spacing)) return 0
+  for (let d = decimalsFor(spacing); d < 8; d++) {
+    const unit = 10 ** d
+    if (sorted.every(v => Math.abs(Math.round(v * unit) / unit - v) <= spacing / 1000)) return d
+  }
+  return 8
+}

@@ -1,4 +1,4 @@
-import { PFD_INTERVALS, PFD_STEPS, type PfdPoint } from './results'
+import { PFD_INTERVALS, type PfdPoint } from './results'
 
 /** Die y-Achse reicht höchstens bis zum Dreifachen des höchsten Zahns. */
 const PFD_AXIS_LIMIT = 3
@@ -33,6 +33,6 @@ export function PfdChart({ points, testInterval, average }: { points: PfdPoint[]
     cursorLabel="Zeitpunkt im Verlauf PFD(t)"
     points={points.map(p => ({ t: p.t, values: { pfd: p.pfd, untested: p.untested }, restart: p.restart }))}
     series={SERIES} yMax={axis.max} yTicks={axis.ticks} formatY={shortValue} references={references} xTicks={ticks}
-    tableEvery={PFD_STEPS / 4}
+    tableTimes={Array.from({ length: 4 * PFD_INTERVALS + 1 }, (_, i) => testInterval * i / 4)}
     tableCaption="Verlauf in Vierteln des Prüfintervalls. Zu den Prüfzeitpunkten der Wert unmittelbar vor der Prüfung." />
 }

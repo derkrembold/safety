@@ -90,3 +90,34 @@ Die Tests aus #46 laufen unverändert gegen den gemeinsamen Baustein.
   überdeckt eine andere, geprüft mit realistischen Raten (λ = 10⁻⁵/h), mit großen Raten
   (λ·τ = 0,88) sowie bei 9900 h und 0,01 h Missionsdauer.
 - **Gesamt:** 590 Tests bestanden, Build und Oxlint ohne Befund.
+
+## Nachtrag: Codex-Review zu PR #142
+
+1. **[P2] Sättigung:** Bei großem λ·τ wird q_i = min(1, λ_i·u) schon vor der Prüfung 1. Die
+   gleichmäßigen Stützstellen trafen den Knick bei u = 1/λ_i nicht. Die Linie verband über ihn
+   hinweg, und die gezeichnete Fläche wich von PFDavg ab. Bei λ = 1/h und τ = 1000 h ergab sie
+   0,9875 statt 0,9995.
+   - Jetzt kommen die Knicke als zusätzliche Stützstellen hinzu: im Sägezahn in jedem Intervall bei
+     kτ + 1/λ_i, in der Vergleichskurve bei t = 1/λ_i.
+   - Die Fläche ergibt dann genau PFDavg.
+   - Das Fadenkreuz wählt den zeitlich nächsten Punkt, weil die Stützstellen nicht mehr gleichmäßig
+     liegen.
+   - Die Tabelle wählt ihre Zeilen nach Zeitpunkten (Viertel von τ bzw. Zehntel der Missionsdauer)
+     statt nach jeder n-ten Stützstelle.
+2. **[P2] Gebrochene Prüfintervalle:** Bei τ = 40,4 h stand am Prüfzeitpunkt „40 h“ und danach
+   „41 h“ statt 41,41 h.
+   - `timeDecimals` wählt die Nachkommastellen so, dass jede Stützstelle, jede Achsenmarke und jede
+     Tabellenzeit auf 0,1 % des kleinsten Abstands genau angezeigt wird.
+   - Achse: 0 h, 40,4 h, 80,8 h, 121,2 h. Fadenkreuz: 40,4 h, dann 41,41 h. Tabelle: 10,1 h,
+     20,2 h usw.
+
+Tests:
+
+- 4 neue in `pfdCurve.test.tsx`, jetzt 13: Fläche bei Sättigung gleich PFDavg (0,9995), Knick in
+  jedem Intervall, nächster Punkt beim Fadenkreuz, τ = 40,4 h in Achse, Fadenkreuz und Tabelle,
+  Nachkommastellen.
+- Gegenprobe: Mit der alten Rechnung schlagen die beiden Sättigungstests fehl, mit der alten
+  Zeitformatierung der Test für τ = 40,4 h.
+- Chromium: keine überlappenden Beschriftungen bei τ = 40,4 h, bei Sättigung (λ = 1/h) und im
+  Beispiel.
+- Gesamt: 594 Tests bestanden, Build und Oxlint ohne Befund.

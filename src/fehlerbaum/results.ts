@@ -158,17 +158,30 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
     // Dieselben Annahmen wie PFDavg: q_i(u) = min(1, λ_i·u) seit der letzten Prüfung, perfekte
     // Prüfung alle τ setzt u auf 0. Ohne Prüfung läuft u einfach weiter (u = t).
     const pfdAt = (u: number) => instantaneousSystemPfd(bdd, project.components, u)
-    const shape: number[] = []
-    for (let i = 0; i <= PFD_STEPS; i++) shape.push(pfdAt(i === PFD_STEPS ? tau : tau * i / PFD_STEPS))
+    // Stützstellen je Intervall: gleichmäßig, dazu die Knicke bei u = 1/λ_i, ab denen q_i = 1
+    // bleibt (Codex zu PR #142). Ohne sie verbindet die Linie über den Knick hinweg, und die
+    // gezeichnete Fläche weicht von PFDavg ab. Die Vergleichskurve hat ihre Knicke bei t = 1/λ_i.
+    const kinks = components.map(c => 1 / c.failureRate)
+    const inInterval = [...new Set([
+      ...Array.from({ length: PFD_STEPS + 1 }, (_, i) => i === PFD_STEPS ? tau : tau * i / PFD_STEPS),
+      ...kinks.filter(u => u > 0 && u < tau),
+    ])].sort((x, y) => x - y)
+    const untestedKinks = kinks.filter(t => t > 0 && t < PFD_INTERVALS * tau)
     const points: PfdPoint[] = []
     for (let k = 0; k < PFD_INTERVALS; k++) {
-      for (let i = 0; i <= PFD_STEPS; i++) {
+      const start = k * tau
+      const times = [...new Set([
+        ...inInterval.map(u => start + u),
+        ...untestedKinks.filter(t => t > start && t < start + tau),
+      ])].sort((x, y) => x - y)
+      for (const [i, at] of times.entries()) {
         if (k > 0 && i === 0) {
-          points.push({ t: k * tau, pfd: shape[0]!, untested: pfdAt(k * tau), restart: true })
+          points.push({ t: start, pfd: pfdAt(0), untested: pfdAt(start), restart: true })
           continue
         }
-        const at = k * tau + (i === PFD_STEPS ? tau : tau * i / PFD_STEPS)
-        points.push({ t: at, pfd: shape[i]!, untested: pfdAt(at) })
+        // Am Intervallende genau τ seit der Prüfung, sonst Zeit seit dem Intervallanfang.
+        const u = i === times.length - 1 ? tau : at - start
+        points.push({ t: at, pfd: pfdAt(u), untested: pfdAt(at) })
       }
     }
     if (points.some(p => !Number.isFinite(p.pfd) || !Number.isFinite(p.untested))) throw new Error('Numerische Grenze erreicht.')

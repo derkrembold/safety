@@ -1,6 +1,6 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import { formatValue } from './results'
-import { decimalsFor, formatTime, spreadLabels, timeScale, timeTicks, visibleTicks } from './chartTicks'
+import { decimalsFor, formatTime, spreadLabels, timeDecimals, timeScale, timeTicks, visibleTicks } from './chartTicks'
 
 /**
  * Gemeinsames Zeitdiagramm für die Verläufe im Ergebnisbereich: R(t)/F(t) (#46) und PFD(t)
@@ -49,12 +49,12 @@ export interface TimeChartProps {
   references?: ReferenceLine[]
   /** Teilstriche der Zeitachse in Stunden; ohne: runde Werte, Ende immer dabei. */
   xTicks?: number[]
-  /** Jede wievielte Stützstelle eine Tabellenzeile wird, und die Beschriftung der Tabelle. */
-  tableEvery: number
+  /** Zeitpunkte der Tabellenzeilen in Stunden (je die nächstgelegene Stützstelle) und Beschriftung. */
+  tableTimes: number[]
   tableCaption: string
 }
 
-export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, formatY, references = [], xTicks, tableEvery, tableCaption }: TimeChartProps) {
+export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, formatY, references = [], xTicks, tableTimes, tableCaption }: TimeChartProps) {
   const [active, setActive] = useState<number>()
   const [tableOpen, setTableOpen] = useState(false)
   const clipId = `chart-clip-${useId().replace(/:/g, '')}`
@@ -63,7 +63,9 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
   // Einheit und Genauigkeit nach dem Abstand der Stützstellen, damit Fadenkreuz, Tabelle und
   // Endwert verschiedene Zeitpunkte nie gleich beschriften (auch bei Dauern unter 1 h).
   const scale = timeScale(end)
-  const pointDecimals = decimalsFor((end * scale.factor) / (samples.length - 1))
+  // Genug Stellen, dass jede Stützstelle und jede Marke auf 0,1 % ihres kleinsten Abstands genau
+  // angezeigt wird (Codex zu PR #142: τ = 40,4 h erschien als „40 h“).
+  const pointDecimals = timeDecimals([...samples.map(p => p.t), ...(xTicks ?? []), ...tableTimes].map(t => t * scale.factor))
   const time = (t: number) => formatTime(t, scale, pointDecimals)
   const x = (t: number) => PLOT.left + (t / end) * (PLOT.right - PLOT.left)
   const y = (value: number) => PLOT.bottom - (value / yMax) * (PLOT.bottom - PLOT.top)
@@ -90,11 +92,17 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
     })
   })()
 
+  function nearest(t: number): number {
+    let best = 0
+    for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i]!.t - t) < Math.abs(samples[best]!.t - t)) best = i
+    return best
+  }
   function pick(clientX: number, target: SVGRectElement) {
     const box = target.getBoundingClientRect()
     if (!box.width) return
     const fraction = Math.min(Math.max((clientX - box.left) / box.width, 0), 1)
-    setActive(Math.round(fraction * (samples.length - 1)))
+    // Stützstellen liegen nicht unbedingt gleichmäßig (Knicke bei 1/λ): die zeitlich nächste wählen.
+    setActive(nearest(fraction * end))
   }
   function key(event: KeyboardEvent) {
     const step = event.shiftKey ? 10 : 1
@@ -144,7 +152,7 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
       {tableOpen && <div className="component-table-scroll"><table>
         <caption>{tableCaption}</caption>
         <thead><tr><th scope="col">t</th>{series.map(s => <th key={s.key} scope="col">{s.label}</th>)}</tr></thead>
-        <tbody>{samples.filter((_, i) => i % tableEvery === 0).map(p => <tr key={p.t}><th scope="row">{time(p.t)}</th>{series.map(s => <td key={s.key}>{formatValue(p.values[s.key]!)}</td>)}</tr>)}</tbody>
+        <tbody>{[...new Set(tableTimes.map(nearest))].map(i => samples[i]!).map(p => <tr key={p.t}><th scope="row">{time(p.t)}</th>{series.map(s => <td key={s.key}>{formatValue(p.values[s.key]!)}</td>)}</tr>)}</tbody>
       </table></div>}
     </details>
   </div>
