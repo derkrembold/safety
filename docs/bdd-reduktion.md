@@ -26,7 +26,7 @@ weg. Die Funktion Ventil ∨ (Pumpe 1 ∧ Pumpe 2) bleibt gleich.
 
 - **Meldung:** Nach dem Reduzieren steht im Abschnitt, wie viele Knoten zusammengelegt und
   wie viele entfernt wurden und wie viele Knoten übrig sind, z. B. „Reduziert: 2 Knoten
-  zusammengelegt, 1 überflüssiger Knoten entfernt. Jetzt 3 statt 6 Knoten.“
+  zusammengelegt, 1 überflüssiger Knoten entfernt. Jetzt 3 statt 6 Knoten.“ Seit #134 kürzer: „6 → 3 Knoten: 2 zusammengelegt, 1 entfernt.“
 - **Rückgängig:** Die App hat kein allgemeines Rückgängig. Für die Reduktion gibt es deshalb
   den Knopf „Rückgängig“. Er stellt die Zeichnung von vorher wieder her und bleibt sichtbar,
   bis das BDD weiter bearbeitet wird.
