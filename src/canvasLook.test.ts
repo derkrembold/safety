@@ -17,8 +17,12 @@ const value = (css: string, selector: string, property: string) =>
   new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+);`).exec(rule(css, selector))?.[1]?.trim()
 
 describe('Elementfeld wie RBD und BDD (#136)', () => {
-  it('gleiche Höhe', () => {
-    expect(value(faultTreeCss, '.ft-canvas-frame', 'height')).toBe(value(rbdCss, '.rbd-scroll', 'height'))
+  it('gleiche sichtbare Außenhöhe samt Rand (Codex-Review PR #137)', () => {
+    // .rbd-scroll: Höhe plus beide Ränder (content-box). .ft-canvas-frame: Ränder liegen innen.
+    const height = value(rbdCss, '.rbd-scroll', 'height')!
+    const border = /border:\s*(\d+)px/.exec(rule(rbdCss, '.rbd-scroll'))![1]!
+    expect(value(faultTreeCss, '.ft-canvas', 'border')).toBe(`${border}px solid var(--border)`)
+    expect(value(faultTreeCss, '.ft-canvas-frame', 'height')).toBe(`calc(${height} + ${2 * Number(border)}px)`)
   })
 
   it('gleicher dunkler Hintergrund, gleiches Punktraster, gleicher Rahmen', () => {

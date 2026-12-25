@@ -65,7 +65,9 @@
      den übrigen Platz zusammen (Codex-Review PR #50, im echten Chromium-Layout gemessen). */
   position: relative;
   flex-shrink: 0;
-  height: 72vh;
+  /* Außenhöhe wie .rbd-scroll: dort kommen die beiden 1-px-Ränder zu 72vh hinzu (content-box),
+     hier liegen sie in .ft-canvas innerhalb des Rahmens, daher + 2px (Codex-Review PR #137). */
+  height: calc(72vh + 2px);
   min-width: 0;
 }
 
