@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { addEdge, addNode, asComponentId, asEdgeId, asNodeId, createEmptyProject, emptyDiagram, putProjectComponent, setDiagram, type Project } from '../core'
 import { component, sharedSensorProject } from '../core/fixtures'
@@ -73,5 +73,39 @@ describe('Warnung zur linearen PFD-Näherung (#143)', () => {
     expect(sil.length).toBeGreaterThan(0)
     for (const l of sil) expect(l.title).toBe(`Unter dieser Linie: ${l.text} (PFDavg < 10⁻${'⁰¹²³⁴'[Number(l.text.at(-1))]})`)
     expect(labels.some(l => /Grenze/.test(l.text))).toBe(false)
+  })
+})
+
+/** Codex zu PR #144. */
+describe('Schwelle und Hinweis auf der SIL-Linie (#143)', () => {
+  function shared(rate: number, testIntervalHours: number) {
+    const p = sharedSensorProject()
+    p.components = Object.fromEntries(Object.entries(p.components).map(([id, c]) => [id, { ...c, failureRate: rate }])) as never
+    p.parameters = { ...p.parameters, testIntervalHours }
+    return calculateResults(p).pfdCurve as { linearization?: unknown }
+  }
+
+  it('warnt genau auf der Schwelle, obwohl 3,2e-5 · 3125 in Gleitkomma knapp darunter liegt', () => {
+    expect(3.2e-5 * 3125).toBeLessThan(0.1)
+    expect(shared(3.2e-5, 3125).linearization).toBeDefined()
+    expect(shared(3.2e-5, 3124).linearization).toBeUndefined()
+    expect(shared(1e-5, 9999.99).linearization).toBeUndefined()
+  })
+
+  it('der Fadenkreuz-Tooltip nennt die SIL-Linie unter der Maus, abseits davon nicht', async () => {
+    render(<ResultsPanel project={anlass()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Berechnen' }))
+    const cursor = screen.getByRole('slider', { name: 'Zeitpunkt im Verlauf PFD(t)' })
+    const chart = screen.getByRole('img', { name: /Verlauf von PFD\(t\)/ })
+    const line = [...chart.querySelectorAll('line.reference-sil')].find(l => l.querySelector('title')?.textContent?.includes('SIL 3'))!
+    const lineY = Number(line.getAttribute('y1'))
+    // Die Trefferfläche ist im viewBox genauso groß wie in Pixeln: Plot 56…462 × 14…196.
+    cursor.getBoundingClientRect = () => ({ left: 56, top: 14, width: 406, height: 182, right: 462, bottom: 196, x: 56, y: 14, toJSON: () => ({}) })
+    const tooltip = () => chart.closest('.chart-frame')!.querySelector('.chart-tooltip')!
+    fireEvent.pointerMove(cursor, { clientX: 200, clientY: lineY + 2 })
+    expect(tooltip()).toHaveTextContent('Unter dieser Linie: SIL 3 (PFDavg < 10⁻³)')
+    fireEvent.pointerMove(cursor, { clientX: 200, clientY: lineY + 30 })
+    expect(tooltip()).not.toHaveTextContent('Unter dieser Linie')
+    expect(tooltip()).toHaveTextContent(/^t = /)
   })
 })

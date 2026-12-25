@@ -192,7 +192,9 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
       }
     }
     if (points.some(p => !Number.isFinite(p.pfd) || !Number.isFinite(p.untested))) throw new Error('Numerische Grenze erreicht.')
-    const linearized = components.some(c => c.failureRate * tau >= LINEARIZATION_LIMIT)
+    // Mit relativer Toleranz: 3,2e-5 · 3125 ist dezimal genau 0,1, in Gleitkomma 0,09999999999999999
+    // (Codex zu PR #144). Die Schwelle soll so gelten, wie man sie von Hand nachrechnet.
+    const linearized = components.some(c => c.failureRate * tau >= LINEARIZATION_LIMIT * (1 - 1e-9))
     pfdCurve = { points, testInterval: tau, average: systemPfdAvg(bdd, project.components, tau),
       ...(linearized ? { linearization: { atTau: pfdAt(tau), exact: failure(bdd, components, tau) } } : {}) }
   } catch (e) { pfdCurve = { error: e instanceof Error ? e.message : String(e) } }

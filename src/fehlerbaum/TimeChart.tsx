@@ -9,6 +9,8 @@ import { decimalsFor, formatTime, spreadLabels, timeDecimals, timeScale, timeTic
  */
 const WIDTH = 640, HEIGHT = 230
 const PLOT = { left: 56, right: 462, top: 14, bottom: 196 }
+/** So nah (viewBox-Einheiten) muss die Maus an einer Bezugslinie sein, damit ihr Hinweis erscheint. */
+const REFERENCE_HOVER = 5
 
 export interface ChartSeries {
   key: string
@@ -56,6 +58,8 @@ export interface TimeChartProps {
 
 export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, formatY, references = [], xTicks, tableTimes, tableCaption }: TimeChartProps) {
   const [active, setActive] = useState<number>()
+  // Höhe des Mauszeigers im Plot (viewBox-Einheiten), für Hinweise zu Bezugslinien unter der Maus.
+  const [pointerY, setPointerY] = useState<number>()
   const [tableOpen, setTableOpen] = useState(false)
   const clipId = `chart-clip-${useId().replace(/:/g, '')}`
   const samples = points.filter(p => !p.restart)
@@ -82,6 +86,9 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
   ]
   const placed = spreadLabels(rightLabels.map(l => l.y), 17, PLOT.top, PLOT.bottom + 8)
   const point = active === undefined ? undefined : samples[active]
+  // Die Trefferfläche des Fadenkreuzes liegt über den Bezugslinien und fängt deren eigenen Tooltip
+  // ab (Codex zu PR #144). Deshalb nennt der Fadenkreuz-Tooltip die Linie, die die Maus berührt.
+  const touched = pointerY === undefined ? [] : references.filter(r => r.title && Math.abs(y(r.value) - pointerY) <= REFERENCE_HOVER)
   const valueText = (p: ChartPoint) => `t = ${time(p.t)}: ${series.map(s => `${s.short} = ${formatValue(p.values[s.key]!)}`).join(', ')}`
   const ticks = (() => {
     if (xTicks) return xTicks.map((t, i) => ({ x: x(t), label: time(t), anchor: (i === xTicks.length - 1 ? 'end' : i === 0 ? 'start' : 'middle') as 'end' | 'start' | 'middle' }))
@@ -97,9 +104,10 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
     for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i]!.t - t) < Math.abs(samples[best]!.t - t)) best = i
     return best
   }
-  function pick(clientX: number, target: SVGRectElement) {
+  function pick(clientX: number, clientY: number, target: SVGRectElement) {
     const box = target.getBoundingClientRect()
     if (!box.width) return
+    setPointerY(box.height ? PLOT.top + ((clientY - box.top) / box.height) * (PLOT.bottom - PLOT.top) : undefined)
     const fraction = Math.min(Math.max((clientX - box.left) / box.width, 0), 1)
     // Stützstellen liegen nicht unbedingt gleichmäßig (Knicke bei 1/λ): die zeitlich nächste wählen.
     setActive(nearest(fraction * end))
@@ -139,12 +147,13 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
         <rect className="chart-hit" x={PLOT.left} y={PLOT.top} width={PLOT.right - PLOT.left} height={PLOT.bottom - PLOT.top}
           tabIndex={0} role="slider" aria-label={cursorLabel} aria-valuemin={0} aria-valuemax={end}
           aria-valuenow={point?.t ?? end} aria-valuetext={point ? valueText(point) : undefined}
-          onPointerMove={e => pick(e.clientX, e.currentTarget)} onPointerLeave={() => setActive(undefined)}
-          onKeyDown={key} onBlur={() => setActive(undefined)} />
+          onPointerMove={e => pick(e.clientX, e.clientY, e.currentTarget)} onPointerLeave={() => { setActive(undefined); setPointerY(undefined) }}
+          onKeyDown={e => { setPointerY(undefined); key(e) }} onBlur={() => setActive(undefined)} />
       </svg>
       {point && <div role="status" className="chart-tooltip" style={{ left: `${(x(point.t) / WIDTH) * 100}%`, transform: x(point.t) > (PLOT.left + PLOT.right) / 2 ? 'translateX(calc(-100% - 10px))' : 'translateX(10px)' }}>
         <strong>t = {time(point.t)}</strong>
         {series.map(s => <span key={s.key}>{key18(s, 14)}{s.label} = {formatValue(point.values[s.key]!)}</span>)}
+        {touched.map(r => <span key={r.label} className="chart-tooltip-reference">{r.title}</span>)}
       </div>}
     </div>
     <details onToggle={e => setTableOpen(e.currentTarget.open)}>

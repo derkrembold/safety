@@ -55,3 +55,21 @@ Weitere Prüfungen:
 - **Gegenprobe:** Gegen master schlagen 3 der 4 fehl. Der Fall ohne Warnung galt schon vorher.
 - **Chromium:** Mit dem Projekt aus dem Anlass gemessen, keine überlappenden Beschriftungen.
 - **Gesamt:** 598 Tests bestanden, Build und Oxlint ohne Befund.
+
+## Nachtrag: Codex-Review zu PR #144
+
+1. **[P2] Warnung fehlte genau an der Schwelle:** 3,2·10⁻⁵ · 3125 ist dezimal genau 0,1, in
+   Gleitkomma aber 0,09999999999999999. Der Vergleich λ·τ ≥ 0,1 hat jetzt eine relative Toleranz
+   von 10⁻⁹. Damit gilt die Schwelle so, wie man sie von Hand nachrechnet.
+   - Test: genau auf der Schwelle mit Warnung, knapp darunter ohne (3124 h, 0,0999999).
+2. **[P3] Der Tooltip der SIL-Linie war unerreichbar:** Die Trefferfläche des Fadenkreuzes liegt über
+   den Bezugslinien und fängt die Maus ab. Jetzt nennt der Fadenkreuz-Tooltip zusätzlich die Linie,
+   die die Maus berührt (bis 5 Einheiten Abstand), etwa „Unter dieser Linie: SIL 3
+   (PFDavg < 10⁻³)“. Das Fadenkreuz bleibt dabei erhalten.
+   - Test: Mauszeiger auf der Linie mit Hinweis, 30 Einheiten daneben ohne.
+   - Chromium: Mit dem Projekt aus dem Anlass gemessen. Auf der SIL-3-Linie und 3 px daneben
+     erscheint der Hinweis, 25 px daneben nur noch t, PFD und „ohne Prüfung“.
+
+Gegenprobe: Mit der alten Rechnung und dem alten Diagramm schlagen beide neuen Tests fehl.
+
+Gesamt: 600 Tests bestanden, Build und Oxlint ohne Befund.
