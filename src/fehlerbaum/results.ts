@@ -71,10 +71,17 @@ export const CURVE_STEPS = 120
  * selben Zeit (Sprung auf 0); der Punkt davor trägt den Wert unmittelbar vor der Prüfung.
  */
 export interface PfdPoint { t: number; pfd: number; untested: number; restart?: boolean }
-export type PfdCurve = { points: PfdPoint[]; testInterval: number; average: number; error?: never } | { error: string; points?: never }
+/**
+ * #143: Bei λ·τ ≥ 0,1 ist die lineare Näherung q ≈ λ·t merklich zu hoch. Zum Vergleich PFD bei
+ * t = τ (linear, wie die Kurve) und der exakte Wert mit q = 1 − e^(−λt), wie F(t).
+ */
+export interface Linearization { atTau: number; exact: number }
+export type PfdCurve = { points: PfdPoint[]; testInterval: number; average: number; linearization?: Linearization; error?: never } | { error: string; points?: never; linearization?: never }
 /** Gezeigte Prüfintervalle und Stützstellen je Intervall. */
 export const PFD_INTERVALS = 3
 export const PFD_STEPS = 40
+/** Ab diesem λ·τ einer Komponente weicht die lineare PFD-Näherung merklich ab (#143). */
+export const LINEARIZATION_LIMIT = 0.1
 export interface Results {
   reliability: Value; failure: Value; availability: Value; unavailability: Value; pfd: Value
   /** #46: R(t) und F(t) des Systems von 0 bis zur Missionsdauer, ohne Prüfung und Reparatur. */
@@ -185,7 +192,11 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
       }
     }
     if (points.some(p => !Number.isFinite(p.pfd) || !Number.isFinite(p.untested))) throw new Error('Numerische Grenze erreicht.')
-    pfdCurve = { points, testInterval: tau, average: systemPfdAvg(bdd, project.components, tau) }
+    // Mit relativer Toleranz: 3,2e-5 · 3125 ist dezimal genau 0,1, in Gleitkomma 0,09999999999999999
+    // (Codex zu PR #144). Die Schwelle soll so gelten, wie man sie von Hand nachrechnet.
+    const linearized = components.some(c => c.failureRate * tau >= LINEARIZATION_LIMIT * (1 - 1e-9))
+    pfdCurve = { points, testInterval: tau, average: systemPfdAvg(bdd, project.components, tau),
+      ...(linearized ? { linearization: { atTau: pfdAt(tau), exact: failure(bdd, components, tau) } } : {}) }
   } catch (e) { pfdCurve = { error: e instanceof Error ? e.message : String(e) } }
   return {
     curve,
@@ -206,6 +217,7 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
         unavailability: attempt(() => { check(); repair(); return unavailable(graph,[c]) }),
       }
     }), cutSets, cutSetError, probes,
-    warnings: components.some(c => c.failureRate * tau >= .1) ? ['λ · τ ≥ 0,1: Die lineare PFD-Näherung ist außerhalb des Bereichs kleiner Produkte. q(t) wird auf [0,1] begrenzt.'] : [],
+    // #143: Die Warnung zur linearen PFD-Näherung steht jetzt mit Zahlen unter dem PFD-Verlauf (pfdCurve.linearization).
+    warnings: [],
   }
 }

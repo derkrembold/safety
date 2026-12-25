@@ -4,6 +4,7 @@ import { appLogger } from '../debug/appLogger'
 import { calculateResults, diagramLabel as diagramLabelOf, formatValue, resultsKey, silBand, type Results, type ResultsTab, type Value } from './results'
 import { ReliabilityChart } from './ReliabilityChart'
 import { PfdChart } from './PfdChart'
+import { shortValue } from './chartTicks'
 import './ResultsPanel.css'
 
 function NumberValue({ result }: { result: Value }) {
@@ -76,6 +77,8 @@ export function ResultsPanel({ project, tab = 'fehlerbaum', onResults }: Results
           <summary title="PFD(t): Wahrscheinlichkeit, dass die Sicherheitsfunktion zum Zeitpunkt t ausgefallen ist, ohne dass es bemerkt wurde. Je Komponente q = λ·t seit der letzten Prüfung. Annahmen: Die Prüfung alle τ findet jeden Ausfall, die Reparatur erfolgt sofort, während der Prüfung tritt kein Bedarf ein, und die Prüfung verursacht keine Ausfälle. Danach beginnt PFD(t) wieder bei 0. PFDavg ist der Mittelwert über ein Intervall. Gestrichelt: dasselbe System ohne Prüfung.">Verlauf PFD(t) über drei Prüfintervalle</summary>
           {data.pfdCurve.error !== undefined ? <p className="result-error">{data.pfdCurve.error}</p> : <PfdChart points={data.pfdCurve.points} testInterval={data.pfdCurve.testInterval} average={data.pfdCurve.average} />}
         </details>
+        {/* #143: unter dem PFD-Verlauf, auch bei eingeklapptem Abschnitt sichtbar. */}
+        {data.pfdCurve.linearization && <p className="result-error" role="note">λ · τ ≥ 0,1: PFD(t), PFDavg und die SIL-Einordnung sind linear genähert (q ≈ λ · t wie in der IEC 61508, höchstens 1) und liegen über dem exakten Wert. Bei t = τ: PFD = {shortValue(data.pfdCurve.linearization.atTau)}, exakt (wie F(t)) {shortValue(data.pfdCurve.linearization.exact)}. Die Kurve ohne Prüfung übertreibt bei großem λ · t noch stärker.</p>}
         <p>Rechnerische Einordnung unter den Modellannahmen, kein vollständiger SIL-Nachweis. Unabhängige Komponenten, konstante Raten, λ_DU = λ sowie synchrone, perfekte Prüfungen; q(t) ≈ λ · t.</p>
         {data.warnings.map(w => <p className="result-error" key={w}>{w}</p>)}
         <section><h3>Minimal Cut Sets (MCS)</h3>{data.cutSetError ? <p role="alert">{data.cutSetError}</p> : <ul className="mcs-list" aria-label="Minimale Ausfallkombinationen">{data.cutSets.map((set,i) => <li key={i}>{set.map(id => { const c = data.components.find(row => row.component.id === id)!.component; return `${c.name} (${id})` }).join(' + ') || noFailureMessage}</li>)}</ul>}</section>

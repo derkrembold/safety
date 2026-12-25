@@ -152,8 +152,9 @@ describe('PFD-Diagramm im Ergebnisbereich (#140)', () => {
     expect(chart.querySelectorAll('path.chart-dashed')).toHaveLength(1)
     expect(within(chart).getByText(`PFDavg = ${shortValue(average)}`)).toBeInTheDocument()
     // Achse bis 0,03 (runde Grenze über dem Dreifachen des höchsten Zahns): nur die Grenze bei 0,01 hebt sich ab.
-    expect(within(chart).getByText('Grenze SIL 1/2')).toBeInTheDocument()
-    expect(within(chart).queryByText('Grenze SIL 2/3')).toBeNull()
+    const sil2 = [...chart.querySelectorAll('text.chart-label')].find(t => t.textContent?.endsWith('SIL 2'))!
+    expect(sil2.querySelector('title')!.textContent).toBe('Unter dieser Linie: SIL 2 (PFDavg < 10⁻²)')
+    expect([...chart.querySelectorAll('text.chart-label')].some(t => t.textContent?.endsWith('SIL 3'))).toBe(false)
     expect(chart.querySelectorAll('text.chart-tick')[0]!.parentElement!.parentElement!.textContent).toContain('0,03')
     // Die Vergleichskurve läuft oben aus dem Bild: Endwert mit Pfeil am oberen Rand, kein Punkt.
     const untestedEnd = curve().pfd.points.at(-1)!.untested

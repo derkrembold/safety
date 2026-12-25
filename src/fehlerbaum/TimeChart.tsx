@@ -9,6 +9,8 @@ import { decimalsFor, formatTime, spreadLabels, timeDecimals, timeScale, timeTic
  */
 const WIDTH = 640, HEIGHT = 230
 const PLOT = { left: 56, right: 462, top: 14, bottom: 196 }
+/** So nah (viewBox-Einheiten) muss die Maus an einer Bezugslinie sein, damit ihr Hinweis erscheint. */
+const REFERENCE_HOVER = 5
 
 export interface ChartSeries {
   key: string
@@ -34,7 +36,7 @@ export interface ChartPoint {
    */
   restart?: boolean
 }
-export interface ReferenceLine { value: number; label: string; className: string }
+export interface ReferenceLine { value: number; label: string; className: string; /** Tooltip an Linie und Beschriftung. */ title?: string }
 
 export interface TimeChartProps {
   name: string
@@ -56,6 +58,8 @@ export interface TimeChartProps {
 
 export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, formatY, references = [], xTicks, tableTimes, tableCaption }: TimeChartProps) {
   const [active, setActive] = useState<number>()
+  // Höhe des Mauszeigers im Plot (viewBox-Einheiten), für Hinweise zu Bezugslinien unter der Maus.
+  const [pointerY, setPointerY] = useState<number>()
   const [tableOpen, setTableOpen] = useState(false)
   const clipId = `chart-clip-${useId().replace(/:/g, '')}`
   const samples = points.filter(p => !p.restart)
@@ -77,11 +81,14 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
   const above = (value: number) => value > yMax * (1 + 1e-9)
   const yClamped = (value: number) => Math.max(y(value), PLOT.top)
   const rightLabels = [
-    ...labelled.map(s => ({ key: s.key, y: yClamped(last.values[s.key]!), text: `${above(last.values[s.key]!) ? '↑ ' : ''}${s.endLabel!(time(end), last.values[s.key]!)}` })),
-    ...references.map(r => ({ key: r.label, y: y(r.value), text: r.label })),
+    ...labelled.map(s => ({ key: s.key, y: yClamped(last.values[s.key]!), text: `${above(last.values[s.key]!) ? '↑ ' : ''}${s.endLabel!(time(end), last.values[s.key]!)}`, title: undefined as string | undefined })),
+    ...references.map(r => ({ key: r.label, y: y(r.value), text: r.label, title: r.title })),
   ]
   const placed = spreadLabels(rightLabels.map(l => l.y), 17, PLOT.top, PLOT.bottom + 8)
   const point = active === undefined ? undefined : samples[active]
+  // Die Trefferfläche des Fadenkreuzes liegt über den Bezugslinien und fängt deren eigenen Tooltip
+  // ab (Codex zu PR #144). Deshalb nennt der Fadenkreuz-Tooltip die Linie, die die Maus berührt.
+  const touched = pointerY === undefined ? [] : references.filter(r => r.title && Math.abs(y(r.value) - pointerY) <= REFERENCE_HOVER)
   const valueText = (p: ChartPoint) => `t = ${time(p.t)}: ${series.map(s => `${s.short} = ${formatValue(p.values[s.key]!)}`).join(', ')}`
   const ticks = (() => {
     if (xTicks) return xTicks.map((t, i) => ({ x: x(t), label: time(t), anchor: (i === xTicks.length - 1 ? 'end' : i === 0 ? 'start' : 'middle') as 'end' | 'start' | 'middle' }))
@@ -97,9 +104,10 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
     for (let i = 1; i < samples.length; i++) if (Math.abs(samples[i]!.t - t) < Math.abs(samples[best]!.t - t)) best = i
     return best
   }
-  function pick(clientX: number, target: SVGRectElement) {
+  function pick(clientX: number, clientY: number, target: SVGRectElement) {
     const box = target.getBoundingClientRect()
     if (!box.width) return
+    setPointerY(box.height ? PLOT.top + ((clientY - box.top) / box.height) * (PLOT.bottom - PLOT.top) : undefined)
     const fraction = Math.min(Math.max((clientX - box.left) / box.width, 0), 1)
     // Stützstellen liegen nicht unbedingt gleichmäßig (Knicke bei 1/λ): die zeitlich nächste wählen.
     setActive(nearest(fraction * end))
@@ -128,10 +136,10 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
         </g>)}
         {visibleTicks(ticks).map(tick => <text key={tick.label} className="chart-tick time-tick" x={tick.x} y={PLOT.bottom + 16} textAnchor={tick.anchor}>{tick.label}</text>)}
         <text className="chart-tick" x={(PLOT.left + PLOT.right) / 2} y={HEIGHT - 2} textAnchor="middle">Zeit t</text>
-        {references.map(r => <line key={r.label} className={`chart-reference ${r.className}`} x1={PLOT.left} x2={PLOT.right} y1={y(r.value)} y2={y(r.value)} />)}
+        {references.map(r => <line key={r.label} className={`chart-reference ${r.className}`} x1={PLOT.left} x2={PLOT.right} y1={y(r.value)} y2={y(r.value)}>{r.title && <title>{r.title}</title>}</line>)}
         <g clipPath={`url(#${clipId})`}>{series.map(s => <path key={s.key} className={`chart-line ${s.className}${s.dashed ? ' chart-dashed' : ''}${s.lineClassName ? ` ${s.lineClassName}` : ''}`} d={path(s.key)} />)}</g>
         {labelled.filter(s => !above(last.values[s.key]!)).map(s => <circle key={s.key} className={`chart-dot ${s.className}`} cx={x(end)} cy={y(last.values[s.key]!)} r="4" />)}
-        {rightLabels.map((l, i) => <text key={l.key} className="chart-label" x={PLOT.right + 10} y={placed[i]} dominantBaseline="middle">{l.text}</text>)}
+        {rightLabels.map((l, i) => <text key={l.key} className="chart-label" x={PLOT.right + 10} y={placed[i]} dominantBaseline="middle">{l.title && <title>{l.title}</title>}{l.text}</text>)}
         {point && <g className="chart-crosshair">
           <line x1={x(point.t)} x2={x(point.t)} y1={PLOT.top} y2={PLOT.bottom} />
           {series.filter(s => !above(point.values[s.key]!)).map(s => <circle key={s.key} className={`chart-dot ${s.className}`} cx={x(point.t)} cy={y(point.values[s.key]!)} r="4" />)}
@@ -139,12 +147,13 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
         <rect className="chart-hit" x={PLOT.left} y={PLOT.top} width={PLOT.right - PLOT.left} height={PLOT.bottom - PLOT.top}
           tabIndex={0} role="slider" aria-label={cursorLabel} aria-valuemin={0} aria-valuemax={end}
           aria-valuenow={point?.t ?? end} aria-valuetext={point ? valueText(point) : undefined}
-          onPointerMove={e => pick(e.clientX, e.currentTarget)} onPointerLeave={() => setActive(undefined)}
-          onKeyDown={key} onBlur={() => setActive(undefined)} />
+          onPointerMove={e => pick(e.clientX, e.clientY, e.currentTarget)} onPointerLeave={() => { setActive(undefined); setPointerY(undefined) }}
+          onKeyDown={e => { setPointerY(undefined); key(e) }} onBlur={() => setActive(undefined)} />
       </svg>
       {point && <div role="status" className="chart-tooltip" style={{ left: `${(x(point.t) / WIDTH) * 100}%`, transform: x(point.t) > (PLOT.left + PLOT.right) / 2 ? 'translateX(calc(-100% - 10px))' : 'translateX(10px)' }}>
         <strong>t = {time(point.t)}</strong>
         {series.map(s => <span key={s.key}>{key18(s, 14)}{s.label} = {formatValue(point.values[s.key]!)}</span>)}
+        {touched.map(r => <span key={r.label} className="chart-tooltip-reference">{r.title}</span>)}
       </div>}
     </div>
     <details onToggle={e => setTableOpen(e.currentTarget.open)}>
