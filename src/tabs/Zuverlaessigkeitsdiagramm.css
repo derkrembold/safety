@@ -1,5 +1,4 @@
 .rbd { width: 100%; min-width: 0; }
-.rbd h2 { margin-bottom: 16px; }
 /* #90: dieselbe Aufteilung wie .ft-editor: Zeichenfläche links, .ft-side-column rechts. */
 .rbd-workspace { display: flex; gap: 16px; min-width: 0; }
 /* #57: der Ergebnisbereich steht unter dem Elementfeld, nicht daneben -- dieselbe
@@ -30,6 +29,9 @@
   border-radius: 6px; cursor: pointer;
 }
 .rbd button[aria-pressed=true] { border-color: var(--accent-strong); }
+/* #138: .rbd button setzt den ganzen Rahmen und überschrieb dadurch den gestrichelten Rahmen
+   ausgegrauter Knöpfe aus index.css (gleiche Spezifität, später geladen). Wie im Fehlerbaum. */
+.rbd button:disabled { border-style: dashed; }
 /* #69: derselbe Grundrahmenton wie das Glyph-Element im Fehlerbaum (.glyph), nicht der
    dunklere Standardrahmen der übrigen Schaltflächen (Palette, Löschen). */
 .rbd .rbd-block { width: 100%; height: 100%; cursor: grab; padding: 4px 12px; overflow: hidden; border-color: var(--text-h); }

@@ -33,6 +33,21 @@
 }
 
 .ft-parameters h3, .ft-parameters p { margin: 0; }
+/* #138: eine Gestaltung für Knöpfe in den Seitenleisten-Abschnitten (Projektparameter,
+   Komponente, Reduktion), in allen drei Editoren gleich und nicht vom Browser abhängig. Wie
+   .rbd button und die Knöpfe im Ergebnisbereich. Ausgegraut gestrichelt wie button:disabled in
+   index.css; die Regel hier ist gleich spezifisch und später geladen, deshalb ausdrücklich. */
+.ft-parameters button {
+  font: inherit;
+  color: var(--text-h);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.ft-parameters button:hover:not(:disabled) { border-color: var(--accent); }
+.ft-parameters button:disabled { border-style: dashed; cursor: not-allowed; }
 .ft-parameters p { font-size: 0.85rem; overflow-wrap: anywhere; }
 .ft-parameter-field { display: grid; gap: 4px; }
 .ft-parameter-field input {

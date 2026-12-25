@@ -12,7 +12,5 @@
 .bdd-component-select { display: grid; gap: 4px; font-size: 0.9rem; }
 .bdd-component-select select { font: inherit; padding: 4px; }
 
-/* #101: Knöpfe der Reduktion in der Seitenleiste. */
-.bdd-reduce button { padding: 5px 10px; justify-self: start; }
-.bdd-reduce button:hover:not(:disabled) { border-color: var(--accent); }
-.bdd-reduce button:disabled { cursor: default; opacity: 0.5; }
+/* #101: Knöpfe der Reduktion nicht auf volle Breite. Gestaltung wie alle .ft-parameters-Knöpfe (#138). */
+.bdd-reduce button { justify-self: start; }

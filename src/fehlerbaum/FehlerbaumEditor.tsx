@@ -547,6 +547,8 @@ export function FehlerbaumEditor({ tree, onChange, project, onComponentSave, onP
 
   return (
     <div className={results ? 'ft-editor with-results' : 'ft-editor'}>
+      {/* #138: Überschrift wie in RBD und BDD, nur für Screenreader. */}
+      <h2 className="visually-hidden">Fehlerbaumanalyse</h2>
       <div className="ft-canvas-column">
         {/* #136: feste Höhe wie RBD und BDD (.ft-canvas-frame), kein eigener Höhenregler mehr. */}
         <div className="ft-canvas-frame">
