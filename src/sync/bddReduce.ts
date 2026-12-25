@@ -1,7 +1,7 @@
-import { BDD_NODE, BDD_ONE, BDD_ZERO, buildBddFromBddDiagram, isBddTerminal } from '../core/bdd/editor'
+import { BDD_NODE, BDD_ONE, buildBddFromBddDiagram, isBddTerminal } from '../core/bdd/editor'
 import type { ComponentDefinition } from '../core/component'
 import type { DiagramDocument } from '../core/diagram'
-import { newNodeId, type ComponentId, type NodeId } from '../core/ids'
+import type { ComponentId, NodeId } from '../core/ids'
 import { deriveBddDiagram } from './bddFunction'
 
 /**
@@ -37,17 +37,20 @@ export function reduceBddDiagram(diagram: DiagramDocument, registry: Readonly<Re
   const root = Object.values(diagram.nodes).find(node => node.kind === BDD_NODE && !hasParent.has(node.id))!.id
 
   // Klassische Reduktion von unten nach oben, nur zum Zählen (die Zeichnung ist kreisfrei).
-  const canonical = new Map<NodeId, string>()
-  const unique = new Set<string>()
-  const terminals = new Set<string>()
+  // Jeder reduzierte Knoten bekommt eine kurze Nummer (0 und 1 für die Endknoten); interniert
+  // wird nur das Tripel aus Komponente und den Nummern der Nachfolger. Ganze Teilgraphen im
+  // Schlüssel wüchsen bei geteilten Knoten exponentiell (Codex-Review PR #132).
+  const canonical = new Map<NodeId, number>()
+  const unique = new Map<string, number>()
+  const terminals = new Set<number>()
   let merged = 0, removed = 0, before = 0
-  const reduce = (id: NodeId): string => {
+  const reduce = (id: NodeId): number => {
     const known = canonical.get(id)
     if (known !== undefined) return known
     const node = diagram.nodes[id]!
-    let result: string
+    let result: number
     if (isBddTerminal(node.kind)) {
-      result = node.kind === BDD_ONE ? '1' : '0'
+      result = node.kind === BDD_ONE ? 1 : 0
       if (terminals.has(result)) merged++
       terminals.add(result)
     } else {
@@ -57,9 +60,15 @@ export function reduceBddDiagram(diagram: DiagramDocument, registry: Readonly<Re
         removed++
         result = low
       } else {
-        result = `${node.componentRef}|${low}|${high}`
-        if (unique.has(result)) merged++
-        unique.add(result)
+        const key = `${node.componentRef}|${low}|${high}`
+        const existing = unique.get(key)
+        if (existing !== undefined) {
+          merged++
+          result = existing
+        } else {
+          result = unique.size + 2
+          unique.set(key, result)
+        }
       }
     }
     canonical.set(id, result)
@@ -81,16 +90,16 @@ export function reduceBddDiagram(diagram: DiagramDocument, registry: Readonly<Re
   const after = bdd.nodes.filter(node => node.kind === 'decision').length
   if (!reordered && merged === 0 && removed === 0 && !extraTerminals) return { kind: 'unchanged' }
 
-  let reducedDiagram: DiagramDocument
+  // Konstante Funktion: Übrig bliebe nur ein Endknoten, den Berechnung und Ableitung nicht als
+  // BDD annehmen. Deshalb vorher mit Erklärung abweisen (Codex-Review PR #132), wie `leaveBdd`.
   if (bdd.root < 2) {
-    // Konstante Funktion: Übrig bleibt nur ein Endknoten.
-    const id = newNodeId()
-    reducedDiagram = {
-      ...diagram, nodes: { [id]: { id, kind: bdd.root === 1 ? BDD_ONE : BDD_ZERO } }, edges: [], layout: { [id]: { x: 40, y: 40 } },
+    return {
+      kind: 'error',
+      message: `Das BDD hängt von keiner Komponente ab: Das System ${bdd.root === 1 ? 'fällt immer aus' : 'fällt nie aus'}. ` +
+        `Reduziert bliebe nur der Endknoten ${bdd.root}, deshalb bleibt die Zeichnung unverändert.`,
     }
-  } else {
-    reducedDiagram = deriveBddDiagram(bdd, 'bdd', diagram)
   }
+  const reducedDiagram = deriveBddDiagram(bdd, 'bdd', diagram)
   return {
     kind: 'reduced',
     diagram: { ...reducedDiagram, provenance: diagram.provenance },

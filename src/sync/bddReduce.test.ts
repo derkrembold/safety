@@ -103,12 +103,36 @@ describe('reduceBddDiagram (#101)', () => {
       [['a', 'low', 'b'], ['a', 'high', 'o'], ['b', 'low', 'z'], ['b', 'high', 'o']]), registry)).toEqual({ kind: 'unchanged' })
   })
 
-  it('eine konstante Funktion wird zu einem einzelnen Endknoten', () => {
-    const result = reduced(bdd([['a', BDD_NODE, 'A'], ['b', BDD_NODE, 'B'], ...ends],
-      [['a', 'low', 'b'], ['a', 'high', 'b'], ['b', 'low', 'o'], ['b', 'high', 'o']]))
-    expect(Object.values(result.diagram.nodes).map(node => node.kind)).toEqual([BDD_ONE])
-    expect(result.diagram.edges).toEqual([])
-    expect(result).toMatchObject({ removed: 2, after: 0 })
+  it('weist eine konstante Funktion mit Erklärung ab, statt nur einen Endknoten übrig zu lassen (Codex-Review PR #132)', () => {
+    const always = reduceBddDiagram(bdd([['a', BDD_NODE, 'A'], ['b', BDD_NODE, 'B'], ...ends],
+      [['a', 'low', 'b'], ['a', 'high', 'b'], ['b', 'low', 'o'], ['b', 'high', 'o']]), registry)
+    expect(always).toEqual({
+      kind: 'error',
+      message: 'Das BDD hängt von keiner Komponente ab: Das System fällt immer aus. Reduziert bliebe nur der Endknoten 1, deshalb bleibt die Zeichnung unverändert.',
+    })
+    const never = reduceBddDiagram(bdd([['a', BDD_NODE, 'A'], ...ends], [['a', 'low', 'z'], ['a', 'high', 'z']]), registry)
+    expect(never.kind === 'error' && never.message).toContain('fällt nie aus')
+  })
+
+  it('zählt auch große BDDs mit vielen geteilten Teilgraphen (Codex-Review PR #132)', () => {
+    // 65 Ebenen mit je eigener Komponente: gerade Ebenen eine Mitte, ungerade links und rechts.
+    // Mitte: low → links, high → rechts. Links: low → 0, high → nächste Mitte. Rechts: low → nächste Mitte, high → 1.
+    const levels = 65
+    const components = Object.fromEntries(Array.from({ length: levels }, (_, i) => ['K' + i, { id: ('K' + i) as never, name: 'K' + i, failureRate: 1e-4 }]))
+    const nodes: [string, string, string?][] = [...ends]
+    const edges: [string, Branch, string][] = []
+    for (let i = 0; i < levels; i += 2) {
+      const mid = 'm' + i, next = i + 2 < levels ? 'm' + (i + 2) : undefined
+      nodes.push([mid, BDD_NODE, 'K' + i])
+      if (!next) { edges.push([mid, 'low', 'z'], [mid, 'high', 'o']); break }
+      nodes.push(['l' + i, BDD_NODE, 'K' + (i + 1)], ['r' + i, BDD_NODE, 'K' + (i + 1)])
+      edges.push([mid, 'low', 'l' + i], [mid, 'high', 'r' + i],
+        ['l' + i, 'low', 'z'], ['l' + i, 'high', next], ['r' + i, 'low', next], ['r' + i, 'high', 'o'])
+    }
+    const drawn = bdd(nodes, edges)
+    const result = reduceBddDiagram(drawn, components)
+    expect(result).toEqual({ kind: 'unchanged' })
+    expect(decisions(drawn)).toBe(97)
   })
 
   it('verweigert unvollständige und nicht monotone BDDs mit der Meldung der Prüfung', () => {
@@ -142,10 +166,12 @@ describe('reduceBddDiagram (#101)', () => {
       if (bddMonotonicity(drawn).kind !== 'monotone') continue
       const result = reduceBddDiagram(drawn, registry)
       if (result.kind === 'unchanged') { checked++; continue }
+      // Konstante Funktionen werden bewusst abgewiesen (eigener Test oben).
+      if (result.kind === 'error' && result.message.startsWith('Das BDD hängt von keiner Komponente ab')) continue
       if (result.kind !== 'reduced') throw new Error(JSON.stringify(result))
       expect(truthTable(result.diagram)).toEqual(truthTable(drawn))
       // Ein ROBDD lässt sich nicht weiter reduzieren.
-      if (result.after > 0) expect(reduceBddDiagram(result.diagram, registry)).toEqual({ kind: 'unchanged' })
+      expect(reduceBddDiagram(result.diagram, registry)).toEqual({ kind: 'unchanged' })
       checked++
     }
     expect(checked).toBe(400)

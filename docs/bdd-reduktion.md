@@ -34,7 +34,7 @@ weg. Die Funktion Ventil ∨ (Pumpe 1 ∧ Pumpe 2) bleibt gleich.
   je Komponente in der Variablenreihenfolge, 0 links und 1 rechts in der untersten Zeile,
   freie Linienwege. Kommentare bleiben erhalten.
 - **Schon reduziert:** „Das BDD ist bereits reduziert.“ Die Zeichnung bleibt unverändert.
-- **Konstante Funktion:** Übrig bleibt nur der Endknoten 0 oder 1.
+- **Konstante Funktion:** wird abgewiesen, die Zeichnung bleibt unverändert (siehe Nachtrag).
 - **Nicht möglich** bei unvollständigen, nicht monotonen oder mehrwurzeligen BDDs. Es erscheint
   die Meldung der Prüfung aus #99, z. B. „Reduzieren nicht möglich: Der Ausgang „ausgefallen“
   von „A“ ist nicht verbunden.“
@@ -74,5 +74,28 @@ die neue Größe nicht allein, deshalb nennt die Meldung nur die Teile, die tats
   Rückgängig; „bereits reduziert“; kein Rückgängig nach weiterer Bearbeitung; danach wird der
   Fehlerbaum A ODER (B UND C) ohne Rückfrage abgeleitet.
 
-Gegen master schlagen alle neuen Tests fehl. 553 Tests in 54 Dateien bestanden, Build und
+Gegen master schlagen alle neuen Tests fehl. Erste Runde: 553 Tests in 54 Dateien bestanden, Build und
 Oxlint ohne Fehler.
+
+## Nachtrag: Codex-Review PR #132
+
+**P2, Absturz bei großen BDDs:** Beim Zählen enthielt der Schlüssel eines Knotens die
+vollständigen Schlüssel beider Nachfolger. Bei geteilten Teilgraphen wuchs er exponentiell,
+bei 99 Knoten kam es zu `RangeError: Invalid string length`. Jetzt bekommt jeder reduzierte
+Knoten eine kurze Nummer, und nur das Tripel aus Komponente, low-Nummer und high-Nummer wird
+interniert.
+
+**P2, konstante Funktion:** Die Reduktion ließ nur einen Endknoten übrig. Den lehnen
+Berechnung und Reiterwechsel als „Es gibt noch keinen Knoten.“ ab, die konkrete Erklärung ging
+verloren. Jetzt weist die Reduktion eine Konstante vorher ab, wie `leaveBdd`: „Reduzieren nicht
+möglich: Das BDD hängt von keiner Komponente ab: Das System fällt immer aus. Reduziert bliebe
+nur der Endknoten 1, deshalb bleibt die Zeichnung unverändert.“ Die andere Möglichkeit, einen
+einzelnen Endknoten überall als Konstante zu unterstützen, hätte Berechnung, Ableitung und
+Prüfungen um einen Sonderfall erweitert, ohne dass sich daraus etwas ableiten ließe.
+
+**Regressionstests:** Codex' Beispiel mit 65 Ebenen (97 Knoten, jede Mitte teilt ihre Nachfolger)
+wird jetzt gezählt und als bereits reduziert erkannt. Konstante Funktionen (immer und nie
+ausgefallen) werden mit Erklärung abgewiesen, in der Oberfläche bleibt die Zeichnung stehen.
+Gegen den Stand `242c52a` schlagen die neuen Tests fehl. 555 Tests bestanden, Build und Oxlint
+ohne Fehler.
+
