@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "name": "Neues Projekt",
+  "createdAt": "2026-12-20T10:00:00.000Z",
+  "modifiedAt": "2026-12-20T10:00:00.000Z",
+  "parameters": {
+    "missionTimeHours": 8760,
+    "testIntervalHours": 8760
+  },
+  "components": {
+    "e1": {
+      "id": "e1",
+      "name": "Eingang 1",
+      "failureRate": 0.0001
+    },
+    "e2": {
+      "id": "e2",
+      "name": "Eingang 2",
+      "failureRate": 0.0001
+    },
+    "e3": {
+      "id": "e3",
+      "name": "Eingang 3",
+      "failureRate": 0.0001
+    },
+    "e4": {
+      "id": "e4",
+      "name": "Eingang 4",
+      "failureRate": 0.0001
+    },
+    "b1": {
+      "id": "b1",
+      "name": "Block 1",
+      "failureRate": 0.0001
+    },
+    "x": {
+      "id": "x",
+      "name": "Eingang 5",
+      "failureRate": 0.0001
+    }
+  },
+  "diagrams": {
+    "fehlerbaum": {
+      "nodes": {
+        "und": {
+          "id": "und",
+          "kind": "and",
+          "label": "UND 1"
+        },
+        "oder1": {
+          "id": "oder1",
+          "kind": "or",
+          "label": "ODER 1"
+        },
+        "oder2": {
+          "id": "oder2",
+          "kind": "or",
+          "label": "ODER 2"
+        },
+        "n-e1": {
+          "id": "n-e1",
+          "kind": "basicEvent",
+          "componentRef": "e1",
+          "label": "Eingang 1"
+        },
+        "n-e2": {
+          "id": "n-e2",
+          "kind": "basicEvent",
+          "componentRef": "e2",
+          "label": "Eingang 2"
+        },
+        "n-e3": {
+          "id": "n-e3",
+          "kind": "basicEvent",
+          "componentRef": "e3",
+          "label": "Eingang 3"
+        },
+        "n-e4": {
+          "id": "n-e4",
+          "kind": "basicEvent",
+          "componentRef": "e4",
+          "label": "Eingang 4"
+        },
+        "n-b1": {
+          "id": "n-b1",
+          "kind": "basicEvent",
+          "componentRef": "b1",
+          "label": "Block 1"
+        },
+        "n-x": {
+          "id": "n-x",
+          "kind": "basicEvent",
+          "componentRef": "x",
+          "label": "Eingang 5"
+        }
+      },
+      "edges": [
+        {
+          "id": "e-und-n-e3",
+          "from": "und",
+          "to": "n-e3"
+        },
+        {
+          "id": "e-und-oder1",
+          "from": "und",
+          "to": "oder1"
+        },
+        {
+          "id": "e-und-oder2",
+          "from": "und",
+          "to": "oder2"
+        },
+        {
+          "id": "e-und-n-x",
+          "from": "und",
+          "to": "n-x"
+        },
+        {
+          "id": "e-oder1-n-e1",
+          "from": "oder1",
+          "to": "n-e1"
+        },
+        {
+          "id": "e-oder1-n-e2",
+          "from": "oder1",
+          "to": "n-e2"
+        },
+        {
+          "id": "e-oder2-n-e4",
+          "from": "oder2",
+          "to": "n-e4"
+        },
+        {
+          "id": "e-oder2-n-b1",
+          "from": "oder2",
+          "to": "n-b1"
+        }
+      ],
+      "layout": {
+        "und": {
+          "x": 300,
+          "y": 40
+        },
+        "oder1": {
+          "x": 300,
+          "y": 200
+        },
+        "oder2": {
+          "x": 500,
+          "y": 200
+        },
+        "n-e3": {
+          "x": 100,
+          "y": 200
+        },
+        "n-x": {
+          "x": 700,
+          "y": 200
+        },
+        "n-e1": {
+          "x": 220,
+          "y": 360
+        },
+        "n-e2": {
+          "x": 380,
+          "y": 360
+        },
+        "n-e4": {
+          "x": 460,
+          "y": 360
+        },
+        "n-b1": {
+          "x": 620,
+          "y": 360
+        }
+      },
+      "provenance": {
+        "origin": "authored",
+        "stale": false
+      }
+    }
+  }
+}

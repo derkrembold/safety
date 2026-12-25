@@ -1,0 +1,61 @@
+{
+  "formatVersion": 1,
+  "exportedAt": "2026-12-25T07:12:42.985Z",
+  "appVersion": "0.0.0",
+  "commitId": "09511ad307c434aebe2055ba4692658b354163c6",
+  "browserVersion": "Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/30.1.3",
+  "debugEnabled": true,
+  "entries": [
+    {
+      "timestamp": "2026-12-25T07:12:42.794Z",
+      "level": "debug",
+      "action": "project-imported",
+      "componentIds": []
+    },
+    {
+      "timestamp": "2026-12-25T07:12:42.949Z",
+      "level": "debug",
+      "action": "fault-tree-element-deleted",
+      "componentIds": [
+        "x"
+      ],
+      "nodeIds": [
+        "n-x",
+        "und"
+      ]
+    },
+    {
+      "timestamp": "2026-12-25T07:12:42.970Z",
+      "level": "debug",
+      "action": "diagram-derived",
+      "componentIds": [
+        "e3",
+        "e1",
+        "e2",
+        "e4",
+        "b1"
+      ],
+      "nodeIds": [
+        "n-431a1519-1405-48aa-ae49-026f9965cdc8",
+        "n-9d396836-8d1d-4b40-9c9f-0910b472cb1b",
+        "n-9f84281c-46a8-4063-9f01-c25917aebae9",
+        "n-e429c71a-0d16-4b18-bec0-907e0e8c9790",
+        "n-f1f6426f-6fcb-4bce-aa44-dd7559c87285",
+        "n-fa5a83e9-fb83-4c56-b7e5-3b8680f3c3ef",
+        "n-cfbb337c-6cd1-4afa-a485-49ec60c8a371"
+      ],
+      "details": {
+        "from": "fehlerbaum",
+        "to": "zuverlaessigkeitsdiagramm",
+        "nodes": 7,
+        "edges": 8
+      }
+    },
+    {
+      "timestamp": "2026-12-25T07:12:42.970Z",
+      "level": "debug",
+      "action": "tab-selected:zuverlaessigkeitsdiagramm",
+      "componentIds": []
+    }
+  ]
+}
