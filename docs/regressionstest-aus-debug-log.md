@@ -71,6 +71,7 @@ Stand formatVersion 1:
 - **`project-imported`** enthält den Dateiinhalt nicht. Die Datei muss mitgeschickt werden.
 - **Reiterwechsel** nennen nur den Zielreiter.
 - **Linienführung und Scrollpositionen** stehen nicht im Log. Sie folgen aus dem Zustand.
+- **„Rückgängig“ nach einer BDD-Reduktion** enthält die wiederhergestellte Zeichnung nicht. Sie ist nur bekannt, wenn der Stand vor der Reduktion vorliegt.
 
 Keine dieser Lücken verhindert die Reproduktion, solange die Ausgangslage und deine
 Beschreibung vorliegen.
@@ -84,3 +85,17 @@ Beschreibung vorliegen.
 | dieser PR | Skill für alle drei Editoren und die Ableitungen, echtes Reproduktionsbeispiel mit Fixtures, Prüfung im temporären Worktree, Anleitung, Lückenliste |
 
 Produktivcode ändert sich in diesem PR nicht.
+
+## Nachtrag: Codex-Review PR #133
+
+P3: `bdd-reduced` und `bdd-reduction-undone` standen in der Aktionstabelle des Skills in einer
+gemeinsamen Zeile, mit der Nachbildung „`reduceBddDiagram`“. Für das Rückgängigmachen ist das
+falsch. Erneutes Reduzieren liefert beim schon reduzierten BDD `unchanged`, und der Stand vor der
+Reduktion geht verloren. Jetzt hat jede Aktion ihre eigene Zeile:
+
+- **Reduzieren:** die Zeichnung vor der Reduktion aufheben.
+- **Rückgängig:** diese Zeichnung wieder einsetzen.
+
+Fehlt der Stand vor der Reduktion, nennt der Skill das als Lücke. Die Liste der bekannten Lücken ist
+entsprechend ergänzt.
+

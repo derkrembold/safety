@@ -100,7 +100,8 @@ Prüfe die Eigenschaft auf der Ebene, auf der Derk sie beobachtet hat.
 | `bdd-connected` / `bdd-disconnected` | `details.from`, `to`, `branch` (low/high) | `addEdge` mit `fromPort` | Anschlüsse |
 | `bdd-element-deleted` | `nodeIds[0]`, danach getrennte Nachbarn | `removeNode` | auswählen, Entf |
 | `bdd-component-assigned` | `nodeIds[0]` bekommt `componentIds[0]` | Knoten ändern | Auswahlliste |
-| `bdd-reduced` / `bdd-reduction-undone` | Zählung in `details`, Ergebnis nicht | `reduceBddDiagram` | Knopf |
+| `bdd-reduced` | Zählung in `details` (merged, removed, before, after, reordered), Ergebnis nicht | `reduceBddDiagram`; die Zeichnung davor aufheben | Knopf „Reduzieren“ |
+| `bdd-reduction-undone` | keine `details`; stellt die Zeichnung vor der letzten Reduktion wieder her | die aufgehobene Zeichnung wieder einsetzen, nicht erneut reduzieren | Knopf „Rückgängig“ |
 | `component-parameters-updated` | `details.name`, `failureRate`, `repairRate` | `saveComponentAcrossTabs` | Parameterfeld |
 | `project-parameters-updated` | `details.missionTimeHours`, `testIntervalHours` | `setParameters` | Parameterfeld |
 | `<prefix>-calculation-requested` / `-calculated` / `-partial` / `-failed` | Berechnung, `details.parameters` | `calculateResults(project, tab)` | „Berechnen“ |
@@ -173,6 +174,10 @@ hinzu (Branch, Commit, PR), wie jede andere Änderung an diesem Projekt.
 - `diagram-derived` und `bdd-reduced` enthalten das Ergebnis nur als Zählung. Das ist gewollt,
   denn das Ergebnis ist das Beobachtete und keine Erwartung.
 - Gezeichnete Linienführung und Scrollpositionen stehen nicht im Log; sie folgen aus dem Zustand.
+- `bdd-reduction-undone` enthält die wiederhergestellte Zeichnung nicht. Sie ergibt sich nur aus dem
+  Stand vor dem zugehörigen `bdd-reduced`. Liegt dieser Stand nicht vor (z. B. weil die Reduktion
+  vor dem Einschalten des Debug-Modus lag), lässt sich das Rückgängigmachen nicht nachbilden:
+  als Lücke melden.
 
 ## Grenzen (aus den Akzeptanzkriterien von #30)
 
