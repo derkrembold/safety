@@ -71,13 +71,16 @@ export function niceAxis(top: number): { max: number; ticks: number[] } {
   return { max: ticks[ticks.length - 1]!, ticks }
 }
 
-/** Grenzen der Low-Demand-SIL-Bänder (PFDavg), wie `silBand` in results.ts. */
+/**
+ * Schwellen der Low-Demand-SIL-Stufen (PFDavg), wie `silBand` in results.ts. Jede Linie ist die
+ * Grenze, die PFDavg für diese Stufe unterschreiten muss (#143: „SIL 3“ statt „Grenze SIL 2/3“).
+ * 10⁻⁵ ist nur das untere Ende des SIL-4-Bands, keine Schwelle, und wird nicht gezeichnet.
+ */
 export const SIL_LIMITS = [
-  { value: 1e-1, label: 'Grenze SIL 1' },
-  { value: 1e-2, label: 'Grenze SIL 1/2' },
-  { value: 1e-3, label: 'Grenze SIL 2/3' },
-  { value: 1e-4, label: 'Grenze SIL 3/4' },
-  { value: 1e-5, label: 'Grenze SIL 4' },
+  { value: 1e-1, label: 'SIL 1', title: 'Unter dieser Linie: SIL 1 (PFDavg < 10⁻¹)' },
+  { value: 1e-2, label: 'SIL 2', title: 'Unter dieser Linie: SIL 2 (PFDavg < 10⁻²)' },
+  { value: 1e-3, label: 'SIL 3', title: 'Unter dieser Linie: SIL 3 (PFDavg < 10⁻³)' },
+  { value: 1e-4, label: 'SIL 4', title: 'Unter dieser Linie: SIL 4 (PFDavg < 10⁻⁴)' },
 ] as const
 
 /** Beschriftungen am rechten Rand mindestens `gap` auseinanderschieben, im Plot bleibend. */

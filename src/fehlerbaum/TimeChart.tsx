@@ -34,7 +34,7 @@ export interface ChartPoint {
    */
   restart?: boolean
 }
-export interface ReferenceLine { value: number; label: string; className: string }
+export interface ReferenceLine { value: number; label: string; className: string; /** Tooltip an Linie und Beschriftung. */ title?: string }
 
 export interface TimeChartProps {
   name: string
@@ -77,8 +77,8 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
   const above = (value: number) => value > yMax * (1 + 1e-9)
   const yClamped = (value: number) => Math.max(y(value), PLOT.top)
   const rightLabels = [
-    ...labelled.map(s => ({ key: s.key, y: yClamped(last.values[s.key]!), text: `${above(last.values[s.key]!) ? '↑ ' : ''}${s.endLabel!(time(end), last.values[s.key]!)}` })),
-    ...references.map(r => ({ key: r.label, y: y(r.value), text: r.label })),
+    ...labelled.map(s => ({ key: s.key, y: yClamped(last.values[s.key]!), text: `${above(last.values[s.key]!) ? '↑ ' : ''}${s.endLabel!(time(end), last.values[s.key]!)}`, title: undefined as string | undefined })),
+    ...references.map(r => ({ key: r.label, y: y(r.value), text: r.label, title: r.title })),
   ]
   const placed = spreadLabels(rightLabels.map(l => l.y), 17, PLOT.top, PLOT.bottom + 8)
   const point = active === undefined ? undefined : samples[active]
@@ -128,10 +128,10 @@ export function TimeChart({ name, cursorLabel, points, series, yMax, yTicks, for
         </g>)}
         {visibleTicks(ticks).map(tick => <text key={tick.label} className="chart-tick time-tick" x={tick.x} y={PLOT.bottom + 16} textAnchor={tick.anchor}>{tick.label}</text>)}
         <text className="chart-tick" x={(PLOT.left + PLOT.right) / 2} y={HEIGHT - 2} textAnchor="middle">Zeit t</text>
-        {references.map(r => <line key={r.label} className={`chart-reference ${r.className}`} x1={PLOT.left} x2={PLOT.right} y1={y(r.value)} y2={y(r.value)} />)}
+        {references.map(r => <line key={r.label} className={`chart-reference ${r.className}`} x1={PLOT.left} x2={PLOT.right} y1={y(r.value)} y2={y(r.value)}>{r.title && <title>{r.title}</title>}</line>)}
         <g clipPath={`url(#${clipId})`}>{series.map(s => <path key={s.key} className={`chart-line ${s.className}${s.dashed ? ' chart-dashed' : ''}${s.lineClassName ? ` ${s.lineClassName}` : ''}`} d={path(s.key)} />)}</g>
         {labelled.filter(s => !above(last.values[s.key]!)).map(s => <circle key={s.key} className={`chart-dot ${s.className}`} cx={x(end)} cy={y(last.values[s.key]!)} r="4" />)}
-        {rightLabels.map((l, i) => <text key={l.key} className="chart-label" x={PLOT.right + 10} y={placed[i]} dominantBaseline="middle">{l.text}</text>)}
+        {rightLabels.map((l, i) => <text key={l.key} className="chart-label" x={PLOT.right + 10} y={placed[i]} dominantBaseline="middle">{l.title && <title>{l.title}</title>}{l.text}</text>)}
         {point && <g className="chart-crosshair">
           <line x1={x(point.t)} x2={x(point.t)} y1={PLOT.top} y2={PLOT.bottom} />
           {series.filter(s => !above(point.values[s.key]!)).map(s => <circle key={s.key} className={`chart-dot ${s.className}`} cx={x(point.t)} cy={y(point.values[s.key]!)} r="4" />)}

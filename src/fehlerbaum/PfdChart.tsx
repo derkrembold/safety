@@ -25,7 +25,7 @@ export function PfdChart({ points, testInterval, average }: { points: PfdPoint[]
   const references: ReferenceLine[] = [
     { value: average, label: `PFDavg = ${shortValue(average)}`, className: 'reference-average' },
     // Nur Grenzen, die sich sichtbar von der Nulllinie abheben (mindestens 5 % der Achsenhöhe).
-    ...SIL_LIMITS.filter(l => l.value <= axis.max && l.value >= axis.max * 0.05).map(l => ({ value: l.value, label: l.label, className: 'reference-sil' })),
+    ...SIL_LIMITS.filter(l => l.value <= axis.max && l.value >= axis.max * 0.05).map(l => ({ value: l.value, label: l.label, title: l.title, className: 'reference-sil' })),
   ]
   const ticks = Array.from({ length: PFD_INTERVALS + 1 }, (_, k) => k * testInterval)
   return <TimeChart
