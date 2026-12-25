@@ -60,8 +60,16 @@ export interface ComponentResult {
 export interface ProbeResult {
   failure: Value; unavailability: Value
 }
+/** Ein Punkt des Verlaufs R(t)/F(t) des Systems (#46). */
+export interface CurvePoint { t: number; reliability: number; failure: number }
+/** Verlauf von 0 bis zur Missionsdauer; Fehlertext, wenn R(t) nicht berechenbar ist. */
+export type Curve = { points: CurvePoint[]; error?: never } | { error: string; points?: never }
+/** Anzahl der Abschnitte des Verlaufs; die Kurve hat CURVE_STEPS + 1 Punkte. */
+export const CURVE_STEPS = 120
 export interface Results {
   reliability: Value; failure: Value; availability: Value; unavailability: Value; pfd: Value
+  /** #46: R(t) und F(t) des Systems von 0 bis zur Missionsdauer, ohne Prüfung und Reparatur. */
+  curve: Curve
   components: ComponentResult[]; cutSets: readonly (readonly ComponentId[])[]; cutSetError?: string
   /** Je Sonden-Knoten-ID (#45); leer, wenn der Baum keine Sonden enthält. */
   probes: Record<string, ProbeResult>
@@ -93,7 +101,7 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
   const needRepair = (defs: readonly ComponentDefinition[]) => { for (const c of defs) { if (c.repairRate === undefined) throw new Error('Nicht berechenbar – Reparaturrate fehlt.'); positive(c.repairRate, `Reparaturrate μ für ${c.name}`) } }
   const validRates = () => needRates(components)
   const validRepair = () => needRepair(components)
-  const failure = (graph: Bdd, defs: ComponentDefinition[]) => bddFailureProbability(graph, new Map(defs.map(c => [c.id, -Math.expm1(-c.failureRate * t)])))
+  const failure = (graph: Bdd, defs: ComponentDefinition[], at = t) => bddFailureProbability(graph, new Map(defs.map(c => [c.id, -Math.expm1(-c.failureRate * at)])))
   const unavailable = (graph: Bdd, defs: ComponentDefinition[]) => bddFailureProbability(graph, new Map(defs.map(c => {
     const mu = c.repairRate!, lambda = c.failureRate
     return [c.id, lambda <= mu ? (lambda / mu) / (1 + lambda / mu) : 1 / (1 + mu / lambda)]
@@ -116,7 +124,22 @@ export function calculateResults(project: Project, tab: ResultsTab = 'fehlerbaum
       unavailability: attempt(() => { needRates(subComponents); needRepair(subComponents); return unavailable(sub, subComponents) }),
     }
   }
+  let curve: Curve
+  try {
+    validRates(); positive(t, 'Missionsdauer t')
+    // Dieselbe Rechnung wie die Systemwerte, nur an vielen Zeitpunkten. Der letzte Punkt ist
+    // genau die Missionsdauer, damit Kurve und Systemwert übereinstimmen.
+    const points: CurvePoint[] = []
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+      const at = i === CURVE_STEPS ? t : t * i / CURVE_STEPS
+      const reliability = systemReliability(bdd, project.components, at), failureAt = failure(bdd, components, at)
+      if (!Number.isFinite(reliability) || !Number.isFinite(failureAt)) throw new Error('Numerische Grenze erreicht.')
+      points.push({ t: at, reliability, failure: failureAt })
+    }
+    curve = { points }
+  } catch (e) { curve = { error: e instanceof Error ? e.message : String(e) } }
   return {
+    curve,
     reliability: attempt(() => { validRates(); positive(t,'Missionsdauer t'); return systemReliability(bdd,project.components,t) }),
     failure: attempt(() => { validRates(); positive(t,'Missionsdauer t'); return failure(bdd,components) }),
     availability: attempt(() => { validRates(); validRepair(); return systemAvailability(bdd,project.components) }),
