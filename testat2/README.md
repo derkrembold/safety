@@ -1,8 +1,8 @@
 # Testat 2: FT, RBD, BDD, PFDavg und SIL
 
-Multiple-Choice-Testat, 45 Minuten, 5 Aufgaben mit 21 Teilfragen. Die Diagramme sind
-Screenshots aus dieser Software. Eine Formelsammlung ist nicht enthalten, die Studierenden
-bringen ihre eigene mit.
+Multiple-Choice-Testat, 45 Minuten, 5 Aufgaben mit 21 Teilfragen. Die Diagramme orientieren
+sich an der Darstellung der Praktikumssoftware. Eine Formelsammlung ist nicht enthalten, die
+Studierenden bringen ihre eigene mit.
 
 | Sprache | Markdown | PDF |
 |---|---|---|
